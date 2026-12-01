@@ -1,7 +1,8 @@
 /**
  * Same-origin ESPN scoreboard proxy — avoids browser CORS.
  * GET /api/espn-scoreboard?dates=20260918
- * GET /api/espn-scoreboard?dates=20260917-20260921&sport=college-football
+ * GET /api/espn-scoreboard?dates=20261212&groups=81
+ * groups: 80=FBS, 81=FCS, omit or empty for open board (Army-Navy, bowls)
  */
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -11,9 +12,10 @@ module.exports = async function handler(req, res) {
 
   const sport = req.query.sport === 'nfl' ? 'nfl' : 'college-football';
   const dates = String(req.query.dates || '').replace(/[^0-9-]/g, '');
+  const groups = String(req.query.groups || '').replace(/[^0-9]/g, '');
   const path = sport === 'nfl'
     ? `football/nfl/scoreboard?limit=100`
-    : `football/college-football/scoreboard?groups=80&limit=500`;
+    : `football/college-football/scoreboard?limit=500${groups ? `&groups=${groups}` : ''}`;
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}${dates ? `&dates=${dates}` : ''}`;
 
   try {
