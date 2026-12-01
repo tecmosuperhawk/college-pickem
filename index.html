@@ -5126,43 +5126,32 @@
       return `${y}${m}${day}`;
     }
 
-    /** ESPN date windows for this slate. Week 3+ used to fall back to Week 0–1 dates. */
+    /** ESPN date windows for this slate. Ranges are rejected by ESPN — use single days. */
     function espnWindowsForCurrentSlate() {
       const windows = new Set();
       const w = currentWeekMeta();
       const n = Number(w && w.week_number);
-      // 2026 Week 0 Thursday = Aug 27; each CFB week is +7 days
+      // Days around this CFB week number
       if (Number.isFinite(n) && n >= 0) {
         const week0Thu = Date.UTC(2026, 7, 27);
         const start = new Date(week0Thu + n * 7 * 86400000);
-        const end = new Date(start.getTime() + 8 * 86400000);
-        windows.add(`${ymdUtc(start)}-${ymdUtc(end)}`);
+        for (let i = 0; i < 9; i++) {
+          windows.add(ymdUtc(new Date(start.getTime() + i * 86400000)));
+        }
       }
-      // Nearby games even if dates aren't filled in yet
-      const now = new Date();
-      const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
-      // Look further ahead so FCS playoffs and Army-Navy (Dec) are in range
-      const to = new Date(from.getTime() + 45 * 86400000);
-      windows.add(`${ymdUtc(from)}-${ymdUtc(to)}`);
-      // Explicit late-season windows
-      windows.add('20261205-20261207'); // FCS playoffs
-      windows.add('20261212-20261213'); // Army-Navy
+      // Explicit late-season days (FCS playoffs + Army-Navy)
+      ['20261205', '20261206', '20261207', '20261212', '20261213'].forEach(d => windows.add(d));
 
-      const ds = [];
+      // Any dates already on the slate
       games.forEach(g => {
         const raw = (g.date || '').replace(/-/g, '');
-        if (/^\d{8}$/.test(raw)) ds.push(raw);
+        if (/^\d{8}$/.test(raw)) windows.add(raw);
         if (g.kickoff) {
           const k = String(g.kickoff).slice(0, 10).replace(/-/g, '');
-          if (/^\d{8}$/.test(k)) ds.push(k);
+          if (/^\d{8}$/.test(k)) windows.add(k);
         }
       });
-      ds.sort();
-      if (ds.length) {
-        windows.add(ds[0] === ds[ds.length - 1] ? ds[0] : `${ds[0]}-${ds[ds.length - 1]}`);
-        [...new Set(ds)].forEach(d => windows.add(d));
-      }
-      // Live/current board (no dates) — most reliable for tonight's games
+      // Live/current board (no dates)
       windows.add('');
       return [...windows];
     }
