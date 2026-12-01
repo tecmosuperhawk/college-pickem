@@ -1230,10 +1230,11 @@
 
     function isLocked(game) {
       if (!game || !game.kickoff) return false;
+      // Treat the old "new game" placeholder as unlocked so FCS / Army-Navy
+      // don't lock before Odds fills the real kickoff.
+      if (String(game.kickoff).startsWith('2026-09-06T19:00')) return false;
       const kick = new Date(game.kickoff);
       if (isNaN(kick.getTime())) return false;
-      // Compare absolute instants (UTC). Client clock is used; for production
-      // prefer server time via Supabase rpc if clock skew becomes an issue.
       return Date.now() >= kick.getTime();
     }
 
@@ -4988,8 +4989,8 @@
       games.push({
         id: 'new-' + Date.now() + '-' + Math.random().toString(36).slice(2),
         num: games.length + 1,
-        time: '7:00 PM', tv: 'TBD', away: '', home: '',
-        odds: -3.5, date: '2026-09-06', kickoff: '2026-09-06T19:00:00Z',
+        time: 'TBD', tv: 'TBD', away: '', home: '',
+        odds: -3.5, date: '', kickoff: null,
         notes: '', isTiebreaker: false, totalLine: null,
         _fromDb: false
       });
@@ -5083,11 +5084,16 @@
       return null;
     }
 
-    async function fetchEspnScoreboard(dates, { sport = 'college-football' } = {}) {
-      const qs = dates ? `dates=${encodeURIComponent(dates)}&sport=${encodeURIComponent(sport)}` : `sport=${encodeURIComponent(sport)}`;
+    async function fetchEspnScoreboard(dates, { sport = 'college-football', groups = '80' } = {}) {
+      const qsParts = [];
+      if (dates) qsParts.push(`dates=${encodeURIComponent(dates)}`);
+      qsParts.push(`sport=${encodeURIComponent(sport)}`);
+      if (groups) qsParts.push(`groups=${encodeURIComponent(groups)}`);
+      const qs = qsParts.join('&');
+      const groupParam = groups ? `&groups=${groups}` : '';
       const path = sport === 'nfl'
         ? `football/nfl/scoreboard?limit=100${dates ? `&dates=${dates}` : ''}`
-        : `football/college-football/scoreboard?groups=80&limit=500${dates ? `&dates=${dates}` : ''}`;
+        : `football/college-football/scoreboard?limit=500${groupParam}${dates ? `&dates=${dates}` : ''}`;
       const espnUrl = `https://site.api.espn.com/apis/site/v2/sports/${path}`;
       const attempts = [
         `/api/espn-scoreboard?${qs}`,
@@ -5135,8 +5141,12 @@
       // Nearby games even if dates aren't filled in yet
       const now = new Date();
       const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
-      const to = new Date(from.getTime() + 12 * 86400000);
+      // Look further ahead so FCS playoffs and Army-Navy (Dec) are in range
+      const to = new Date(from.getTime() + 45 * 86400000);
       windows.add(`${ymdUtc(from)}-${ymdUtc(to)}`);
+      // Explicit late-season windows
+      windows.add('20261205-20261207'); // FCS playoffs
+      windows.add('20261212-20261213'); // Army-Navy
 
       const ds = [];
       games.forEach(g => {
@@ -5161,16 +5171,20 @@
       const windows = espnWindowsForCurrentSlate();
       const seen = new Set();
       const events = [];
+      // groups=80 FBS, groups=81 FCS, '' = open board (Army-Navy, bowls, etc.)
+      const groupList = ['80', '81', ''];
       for (const dates of [...new Set(windows)]) {
-        try {
-          const data = await fetchEspnScoreboard(dates);
-          (data.events || []).forEach(ev => {
-            if (ev.id && seen.has(ev.id)) return;
-            if (ev.id) seen.add(ev.id);
-            events.push(ev);
-          });
-        } catch (e) {
-          console.warn('ESPN window failed', dates, e);
+        for (const groups of groupList) {
+          try {
+            const data = await fetchEspnScoreboard(dates, { groups });
+            (data.events || []).forEach(ev => {
+              if (ev.id && seen.has(ev.id)) return;
+              if (ev.id) seen.add(ev.id);
+              events.push(ev);
+            });
+          } catch (e) {
+            console.warn('ESPN window failed', dates, groups || 'all', e);
+          }
         }
       }
       return events;
@@ -5205,17 +5219,20 @@
         const events = [];
         const seenEv = new Set();
         let fetchErrors = 0;
+        const groupList = ['80', '81', ''];
         for (const dates of windows) {
-          try {
-            const data = await fetchEspnScoreboard(dates, { sport: 'college-football' });
-            (data.events || []).forEach(ev => {
-              if (ev.id && seenEv.has(ev.id)) return;
-              if (ev.id) seenEv.add(ev.id);
-              events.push(ev);
-            });
-          } catch (e) {
-            fetchErrors++;
-            console.warn('ESPN window failed', dates, e);
+          for (const groups of groupList) {
+            try {
+              const data = await fetchEspnScoreboard(dates, { sport: 'college-football', groups });
+              (data.events || []).forEach(ev => {
+                if (ev.id && seenEv.has(ev.id)) return;
+                if (ev.id) seenEv.add(ev.id);
+                events.push(ev);
+              });
+            } catch (e) {
+              fetchErrors++;
+              console.warn('ESPN window failed', dates, groups || 'all', e);
+            }
           }
         }
         console.log(`[scores] sport=cfb windows=${[...windows].join(',')} events=${events.length} slate=${games.length}`);
@@ -5868,10 +5885,11 @@
           if (!g.away || !g.home) {
             throw new Error(`Game #${i + 1} needs both away and home teams.`);
           }
-          // kickoff_at is NOT NULL in DB — default if missing
+          // kickoff_at is NOT NULL in DB — use a far-future placeholder if Odds hasn't filled it yet
           if (!g.kickoff) {
-            const d = g.date || '2026-09-06';
+            const d = g.date && g.date !== '2026-09-06' ? g.date : '2027-01-01';
             g.kickoff = `${d}T19:00:00Z`;
+            if (!g.date) g.date = d;
           }
           const payload = {
             week_id: activeWeekId,
