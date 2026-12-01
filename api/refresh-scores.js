@@ -169,8 +169,8 @@ module.exports = async function handler(req, res) {
     if (!gamesRes.ok) throw new Error('games fetch ' + gamesRes.status);
     const games = await gamesRes.json();
 
-    // Date windows from slate + current board (empty string = ESPN "today")
-    const cfbWindows = new Set(['', '20261205-20261207', '20261212-20261213']);
+    // Single days only — ESPN rejects date ranges (HTTP 400)
+    const cfbWindows = new Set(['', '20261205', '20261206', '20261207', '20261212', '20261213']);
     const nflWindows = new Set(['']);
     games.forEach((g) => {
       const d = (g.game_date || '').replace(/-/g, '');
