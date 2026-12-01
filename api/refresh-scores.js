@@ -98,10 +98,12 @@ function espnTeamRank(comp) {
   return n;
 }
 
-async function fetchEspnScoreboard(dates, sport = 'college-football') {
+async function fetchEspnScoreboard(dates, sport = 'college-football', groups = '80') {
+  const qs = dates ? `&dates=${dates}` : '';
+  const groupParam = groups ? `&groups=${groups}` : '';
   const path = sport === 'nfl'
-    ? `football/nfl/scoreboard?limit=100&dates=${dates}`
-    : `football/college-football/scoreboard?groups=80&limit=500&dates=${dates}`;
+    ? `football/nfl/scoreboard?limit=100${qs}`
+    : `football/college-football/scoreboard?limit=500${groupParam}${qs}`;
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('ESPN HTTP ' + res.status);
@@ -167,9 +169,9 @@ module.exports = async function handler(req, res) {
     if (!gamesRes.ok) throw new Error('games fetch ' + gamesRes.status);
     const games = await gamesRes.json();
 
-    // Date windows from slate + defaults
-    const cfbWindows = new Set(['20260829-20260914']);
-    const nflWindows = new Set(['20260806-20260820']);
+    // Date windows from slate + current board (empty string = ESPN "today")
+    const cfbWindows = new Set(['', '20261205-20261207', '20261212-20261213']);
+    const nflWindows = new Set(['']);
     games.forEach((g) => {
       const d = (g.game_date || '').replace(/-/g, '');
       if (/^\d{8}$/.test(d)) {
@@ -188,43 +190,46 @@ module.exports = async function handler(req, res) {
     const seen = new Set();
     const espnGames = [];
     async function collect(windows, sport) {
+      const groupList = sport === 'nfl' ? [''] : ['80', '81', ''];
       for (const dates of windows) {
-        try {
-          const data = await fetchEspnScoreboard(dates, sport);
-          (data.events || []).forEach((ev) => {
-            const key = sport + ':' + (ev.id || ev.name);
-            if (seen.has(key)) return;
-            seen.add(key);
-            const comp = (ev.competitions && ev.competitions[0]) || {};
-            const competitors = comp.competitors || [];
-            const home = competitors.find((c) => c.homeAway === 'home');
-            const away = competitors.find((c) => c.homeAway === 'away');
-            if (!home || !away) return;
-            const statusType = (ev.status && ev.status.type) || {};
-            let status = 'scheduled';
-            if (statusType.completed || statusType.name === 'STATUS_FINAL') status = 'final';
-            else if (
-              statusType.state === 'in' ||
-              (statusType.name || '').includes('IN_PROGRESS') ||
-              statusType.description === 'In Progress' ||
-              (statusType.name || '').includes('HALFTIME')
-            ) {
-              status = 'live';
-            }
-            espnGames.push({
-              awayName: away.team?.displayName || away.team?.shortDisplayName || away.team?.name,
-              homeName: home.team?.displayName || home.team?.shortDisplayName || home.team?.name,
-              awayScore: away.score != null && away.score !== '' ? parseInt(away.score, 10) : null,
-              homeScore: home.score != null && home.score !== '' ? parseInt(home.score, 10) : null,
-              status,
-              awayRecord: espnTeamRecord(away),
-              homeRecord: espnTeamRecord(home),
-              awayRank: espnTeamRank(away),
-              homeRank: espnTeamRank(home),
+        for (const groups of groupList) {
+          try {
+            const data = await fetchEspnScoreboard(dates, sport, groups);
+            (data.events || []).forEach((ev) => {
+              const key = sport + ':' + (ev.id || ev.name);
+              if (seen.has(key)) return;
+              seen.add(key);
+              const comp = (ev.competitions && ev.competitions[0]) || {};
+              const competitors = comp.competitors || [];
+              const home = competitors.find((c) => c.homeAway === 'home');
+              const away = competitors.find((c) => c.homeAway === 'away');
+              if (!home || !away) return;
+              const statusType = (ev.status && ev.status.type) || {};
+              let status = 'scheduled';
+              if (statusType.completed || statusType.name === 'STATUS_FINAL') status = 'final';
+              else if (
+                statusType.state === 'in' ||
+                (statusType.name || '').includes('IN_PROGRESS') ||
+                statusType.description === 'In Progress' ||
+                (statusType.name || '').includes('HALFTIME')
+              ) {
+                status = 'live';
+              }
+              espnGames.push({
+                awayName: away.team?.displayName || away.team?.shortDisplayName || away.team?.name,
+                homeName: home.team?.displayName || home.team?.shortDisplayName || home.team?.name,
+                awayScore: away.score != null && away.score !== '' ? parseInt(away.score, 10) : null,
+                homeScore: home.score != null && home.score !== '' ? parseInt(home.score, 10) : null,
+                status,
+                awayRecord: espnTeamRecord(away),
+                homeRecord: espnTeamRecord(home),
+                awayRank: espnTeamRank(away),
+                homeRank: espnTeamRank(home),
+              });
             });
-          });
-        } catch (e) {
-          console.warn('ESPN window failed', sport, dates, e.message);
+          } catch (e) {
+            console.warn('ESPN window failed', sport, dates, groups || 'all', e.message);
+          }
         }
       }
     }
