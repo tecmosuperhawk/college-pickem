@@ -836,20 +836,25 @@
       border: 1px solid rgba(255,255,255,0.15);
     }
     .note-actions { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
-    .bowl-card { display: flex; gap: 0.6rem; align-items: stretch; padding: 0.75rem; }
-    .bowl-main { flex: 1; min-width: 0; }
-    .bowl-meta { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--muted); font-size: 0.78rem; margin-bottom: 0.45rem; }
-    .bowl-teams { display: flex; flex-direction: column; gap: 0.35rem; }
-    .bowl-team { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.7rem; cursor: pointer; background: var(--card); }
-    .bowl-team.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
-    .bowl-team.locked { cursor: default; opacity: 0.85; }
-    .bowl-team.correct { background: color-mix(in srgb, #16a34a 22%, var(--card)); }
-    .bowl-team.wrong { background: color-mix(in srgb, #dc2626 14%, var(--card)); }
-    .bowl-side { width: 92px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 0.25rem; }
-    .bowl-side select { width: 100%; padding: 0.35rem; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: inherit; }
-    .bowl-pts { font-weight: 700; font-size: 0.9rem; }
-    .bowl-result { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; }
-    .bowl-tabs { display: flex; gap: 0.4rem; margin: 0.6rem 0 0.8rem; }
+    .bowl-card { padding: 0; overflow: hidden; }
+    .bowl-meta { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; color: var(--muted); font-size: 0.78rem; padding: 0.45rem 1rem; background: rgba(0,0,0,0.25); }
+    .bowl-name { font-weight: 700; color: var(--text); }
+    .bowl-teams { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.4rem; padding: 0.7rem 1rem; align-items: center; }
+    .bowl-team { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; border: 2px solid transparent; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer; background: var(--card); min-width: 0; }
+    .bowl-team.picked { border-color: var(--accent); background: var(--pick-bg); }
+    .bowl-team.locked { cursor: default; opacity: 0.9; }
+    .bowl-team.correct { border-color: #111827; border-width: 3px; background: repeating-linear-gradient(-45deg, rgba(34,197,94,0.2), rgba(34,197,94,0.2) 6px, rgba(34,197,94,0.05) 6px, rgba(34,197,94,0.05) 12px); }
+    .bowl-team.wrong { border-color: #111827; border-style: dashed; border-width: 3px; background: repeating-linear-gradient(45deg, rgba(239,68,68,0.18), rgba(239,68,68,0.18) 6px, rgba(239,68,68,0.04) 6px, rgba(239,68,68,0.04) 12px); }
+    .bowl-vs { color: var(--muted); font-size: 0.75rem; font-weight: 700; }
+    .bowl-foot { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.45rem 1rem 0.7rem; }
+    .bowl-foot select { min-width: 72px; padding: 0.35rem; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: inherit; }
+    .bowl-result { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.03em; }
+    .bowl-tabs, .bowl-rank-menu { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.6rem 0 0.8rem; }
+    .bowl-rank-menu { margin-top: 0; padding: 0.7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+    @media (max-width: 520px) {
+      .bowl-teams { grid-template-columns: 1fr; }
+      .bowl-vs { text-align: center; }
+    }
   </style>
 </head>
 <body>
@@ -1073,16 +1078,29 @@
       <p class="subtitle">Dec 21, 2026 – Jan 2, 2027. Pick the winner straight up, then assign a unique confidence from 1 (least) to the number of games (most).</p>
       <div class="bowl-tabs">
         <button class="btn btn-sm" id="bowls-tab-picks">My Picks</button>
+        <button class="btn btn-sm btn-outline" id="bowls-tab-group">Group Picks</button>
         <button class="btn btn-sm btn-outline" id="bowls-tab-standings">Standings</button>
         <button class="btn btn-sm btn-outline hidden" id="bowls-load-slate">Load Bowl Slate</button>
       </div>
       <div id="bowls-picks-wrap">
+        <div class="quick-picks-bar">
+          <button class="btn btn-sm btn-outline" id="bowls-rank-btn">Auto Rank ▾</button>
+          <div id="bowls-rank-menu" class="bowl-rank-menu hidden">
+            <button class="btn btn-sm" data-rank="asc">Rank in ascending order</button>
+            <button class="btn btn-sm" data-rank="desc">Rank in descending order</button>
+            <button class="btn btn-sm" data-rank="random">Random</button>
+          </div>
+        </div>
         <div id="bowls-list"></div>
         <div class="status-bar" id="bowls-status">
           <span id="bowls-status-text">No bowl slate yet.</span>
           <button class="btn" id="bowls-save">Save Bowl Picks</button>
         </div>
         <p class="success-msg hidden" id="bowls-save-msg" style="margin-top:0.5rem;">Picks saved.</p>
+      </div>
+      <div id="bowls-group-wrap" class="hidden">
+        <div id="bowls-group-list"></div>
+        <div id="bowls-group-detail"></div>
       </div>
       <div id="bowls-standings-wrap" class="hidden">
         <div class="card table-wrap">
@@ -6069,6 +6087,17 @@
         alert('Could not load bowls: ' + (e.message || e));
       }
       renderBowls();
+      startBowlScorePolling();
+    }
+
+    let bowlPollTimer = null;
+    function startBowlScorePolling() {
+      if (bowlPollTimer) clearInterval(bowlPollTimer);
+      bowlPollTimer = setInterval(async () => {
+        if (!document.getElementById('view-bowls')?.classList.contains('active')) return;
+        await refreshBowlScores();
+        renderBowls();
+      }, 2 * 60 * 1000);
     }
 
     async function refreshBowlScores() {
@@ -6122,19 +6151,27 @@
       });
     }
 
+    function bowlNameOf(g) {
+      const notes = String(g.notes || '');
+      const parts = notes.split('|');
+      return parts.length > 1 ? parts.slice(1).join('|') : '';
+    }
+
     function renderBowls() {
       const picksWrap = document.getElementById('bowls-picks-wrap');
+      const groupWrap = document.getElementById('bowls-group-wrap');
       const standWrap = document.getElementById('bowls-standings-wrap');
       const tabPicks = document.getElementById('bowls-tab-picks');
+      const tabGroup = document.getElementById('bowls-tab-group');
       const tabStand = document.getElementById('bowls-tab-standings');
       if (tabPicks) tabPicks.className = 'btn btn-sm' + (bowlTab === 'picks' ? '' : ' btn-outline');
+      if (tabGroup) tabGroup.className = 'btn btn-sm' + (bowlTab === 'group' ? '' : ' btn-outline');
       if (tabStand) tabStand.className = 'btn btn-sm' + (bowlTab === 'standings' ? '' : ' btn-outline');
       if (picksWrap) picksWrap.classList.toggle('hidden', bowlTab !== 'picks');
+      if (groupWrap) groupWrap.classList.toggle('hidden', bowlTab !== 'group');
       if (standWrap) standWrap.classList.toggle('hidden', bowlTab !== 'standings');
-      if (bowlTab === 'standings') {
-        renderBowlStandings();
-        return;
-      }
+      if (bowlTab === 'standings') return renderBowlStandings();
+      if (bowlTab === 'group') return renderBowlGroup();
       const list = document.getElementById('bowls-list');
       const status = document.getElementById('bowls-status-text');
       if (!list) return;
@@ -6159,30 +6196,35 @@
           const picked = pick === side;
           let cls = 'bowl-team' + (picked ? ' picked' : '') + (locked ? ' locked' : '');
           if (winner && picked) cls += winner === side ? ' correct' : (winner === 'push' ? '' : ' wrong');
+          const score = g.status === 'final' || g.status === 'live'
+            ? (side === 'away' ? (g.away_score ?? '') : (g.home_score ?? ''))
+            : '';
           return `<button type="button" class="${cls}" data-bowl-pick="${g.id}" data-side="${side}" ${locked ? 'disabled' : ''}>
-            <span>${escapeHtml(name)}</span>
-            <span>${g.status === 'final' ? (side === 'away' ? (g.away_score ?? '') : (g.home_score ?? '')) : ''}</span>
+            <span class="team-name">${escapeHtml(name)}</span>
+            <span>${score}</span>
           </button>`;
         };
-        let result = '';
+        let result = locked ? '<span class="bowl-result">🔒</span>' : '';
         if (winner && pick) {
-          if (winner === 'push') result = '<div class="bowl-result">PUSH</div>';
-          else if (winner === pick) result = `<div class="bowl-result" style="color:#16a34a;">CORRECT · ${conf || 0}</div>`;
-          else result = '<div class="bowl-result" style="color:#dc2626;">WRONG</div>';
-        } else if (locked) {
-          result = '<div class="bowl-result">🔒</div>';
+          if (winner === 'push') result = '<span class="bowl-result">PUSH</span>';
+          else if (winner === pick) result = `<span class="bowl-result" style="color:#16a34a;">✓ CORRECT · ${conf || 0}</span>`;
+          else result = '<span class="bowl-result" style="color:#dc2626;">✗ WRONG</span>';
         }
+        const bowlName = bowlNameOf(g);
         return `<div class="card bowl-card">
-          <div class="bowl-main">
-            <div class="bowl-meta"><span>${escapeHtml(formatGameDateFromGame(g))} · ${escapeHtml(formatGameTime(g))}</span><span>${escapeHtml(g.tv || '')}</span></div>
-            <div class="bowl-teams">
-              ${sideBtn('away', g.away)}
-              ${sideBtn('home', g.home)}
-            </div>
+          <div class="bowl-meta">
+            <span>${escapeHtml(formatGameDateFromGame(g))} · ${escapeHtml(formatGameTime(g))}</span>
+            <span class="bowl-name">${escapeHtml(bowlName || 'Bowl')}</span>
+            <span>${escapeHtml(g.tv || '')}</span>
           </div>
-          <div class="bowl-side">
+          <div class="bowl-teams">
+            ${sideBtn('away', g.away)}
+            <div class="bowl-vs">vs</div>
+            ${sideBtn('home', g.home)}
+          </div>
+          <div class="bowl-foot">
             ${result}
-            <select data-bowl-conf="${g.id}" ${locked ? 'disabled' : ''}>${options.join('')}</select>
+            <label>Confidence <select data-bowl-conf="${g.id}" ${locked ? 'disabled' : ''}>${options.join('')}</select></label>
           </div>
         </div>`;
       }).join('');
@@ -6203,6 +6245,28 @@
       const picked = bowlGames.filter(g => bowlPicks[g.id]).length;
       const ranked = bowlGames.filter(g => bowlConf[g.id]).length;
       if (status) status.textContent = `${picked}/${n} winners · ${ranked}/${n} confidence assigned`;
+    }
+
+    function autoRankBowls(mode) {
+      const open = bowlGames.filter(g => !isLocked(g));
+      const lockedVals = new Set(bowlGames.filter(g => isLocked(g) && bowlConf[g.id]).map(g => bowlConf[g.id]));
+      const available = [];
+      for (let i = 1; i <= bowlGames.length; i++) {
+        if (!lockedVals.has(i)) available.push(i);
+      }
+      let values = available.slice();
+      if (mode === 'desc') values.reverse();
+      if (mode === 'random') {
+        for (let i = values.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [values[i], values[j]] = [values[j], values[i]];
+        }
+      }
+      open.forEach((g, i) => {
+        if (values[i] != null) bowlConf[g.id] = values[i];
+      });
+      document.getElementById('bowls-rank-menu')?.classList.add('hidden');
+      renderBowls();
     }
 
     async function saveBowlPicks() {
@@ -6242,6 +6306,60 @@
       } catch (e) {
         alert('Could not save bowl picks: ' + (e.message || e) + '\n\nIf this mentions confidence, run bowls-setup.sql in Supabase.');
       }
+    }
+
+    async function renderBowlGroup() {
+      const list = document.getElementById('bowls-group-list');
+      const detail = document.getElementById('bowls-group-detail');
+      if (!list || !bowlWeekId) return;
+      const { data: sheets } = await sb.from('pick_sheets').select('id, user_id').eq('week_id', bowlWeekId);
+      const { data: profiles } = await sb.from('profiles').select('id, display_name');
+      const nameOf = id => (profiles || []).find(p => p.id === id)?.display_name || 'Player';
+      const people = (sheets || []).map(s => ({ ...s, name: nameOf(s.user_id) })).sort((a, b) => a.name.localeCompare(b.name));
+      list.innerHTML = people.length
+        ? people.map(p => `<button class="btn btn-sm btn-outline" data-bowl-user="${p.id}" style="margin:0 0.35rem 0.35rem 0;">${escapeHtml(p.name)}</button>`).join('')
+        : '<p class="subtitle">No bowl picks yet.</p>';
+      list.querySelectorAll('[data-bowl-user]').forEach(btn => {
+        btn.onclick = () => showBowlGroupDetail(btn.dataset.bowlUser, people);
+      });
+      if (detail) detail.innerHTML = '';
+    }
+
+    async function showBowlGroupDetail(sheetId, people) {
+      const detail = document.getElementById('bowls-group-detail');
+      const person = (people || []).find(p => p.id === sheetId);
+      const { data: picks } = await sb.from('picks').select('game_id, selection, confidence').eq('pick_sheet_id', sheetId);
+      const byGame = {};
+      (picks || []).forEach(p => { byGame[p.game_id] = p; });
+      const isMine = person?.user_id === currentUser?.id;
+      let correct = 0, pts = 0;
+      const rows = bowlGames.map(g => {
+        const p = byGame[g.id];
+        const locked = isLocked(g);
+        const winner = bowlWinnerSide(g);
+        const hidePick = !isMine && !locked;
+        const team = hidePick ? '🔒' : (p ? (p.selection === 'away' ? g.away : g.home) : '—');
+        const confTxt = !hidePick && p && p.confidence ? ` (${p.confidence})` : '';
+        let mark = hidePick ? '🔒' : '';
+        if (!hidePick && winner && p) {
+          if (winner === 'push') mark = 'PUSH';
+          else if (p.selection === winner) { mark = '✓'; correct++; pts += Number(p.confidence || 0); }
+          else mark = '✗';
+        } else if (!hidePick && !locked) mark = '🔒';
+        const score = (g.status === 'final' || g.status === 'live') && g.away_score != null
+          ? `${g.away_score}-${g.home_score}` : '';
+        return `<tr>
+          <td>${escapeHtml(bowlNameOf(g) || `${g.away} vs ${g.home}`)}</td>
+          <td>${escapeHtml(team)}${escapeHtml(confTxt)}</td>
+          <td>${score}</td>
+          <td>${mark}</td>
+        </tr>`;
+      }).join('');
+      detail.innerHTML = `<div class="card table-wrap" style="margin-top:0.75rem;">
+        <strong>${escapeHtml(person?.name || 'Player')}</strong>
+        <p class="subtitle">${pts} pts · ${correct} correct</p>
+        <table><thead><tr><th>Bowl</th><th>Pick</th><th>Score</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      </div>`;
     }
 
     async function renderBowlStandings() {
@@ -6302,7 +6420,8 @@
           const date = parts ? `${parts[3]}-${parts[1].padStart(2,'0')}-${parts[2].padStart(2,'0')}` : null;
           const time = formatInAppTz(kick, { hour: 'numeric', minute: '2-digit', hour12: true });
           const tv = (comp.broadcasts || []).map(b => b.names?.[0] || b.shortName).filter(Boolean)[0] || '';
-          const note = `espn:${ev.id}`;
+          const bowlName = ((comp.notes || []).find(n => n.headline) || {}).headline || ev.shortName || 'Bowl';
+          const note = `espn:${ev.id}|${bowlName}`;
           const { data: existing } = await sb.from('games').select('id').eq('week_id', week.id).ilike('notes', `%espn:${ev.id}%`).maybeSingle();
           const payload = {
             week_id: week.id,
@@ -6335,9 +6454,16 @@
     }
 
     document.getElementById('bowls-tab-picks').onclick = () => { bowlTab = 'picks'; renderBowls(); };
+    document.getElementById('bowls-tab-group').onclick = () => { bowlTab = 'group'; renderBowls(); };
     document.getElementById('bowls-tab-standings').onclick = () => { bowlTab = 'standings'; renderBowls(); };
     document.getElementById('bowls-save').onclick = () => saveBowlPicks();
     document.getElementById('bowls-load-slate').onclick = () => loadBowlSlateFromEspn();
+    document.getElementById('bowls-rank-btn').onclick = () => {
+      document.getElementById('bowls-rank-menu')?.classList.toggle('hidden');
+    };
+    document.querySelectorAll('#bowls-rank-menu [data-rank]').forEach(btn => {
+      btn.onclick = () => autoRankBowls(btn.dataset.rank);
+    });
 
     // ---------- INIT ----------
     document.getElementById('main-nav').style.display = 'none';
