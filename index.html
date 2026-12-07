@@ -836,6 +836,20 @@
       border: 1px solid rgba(255,255,255,0.15);
     }
     .note-actions { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
+    .bowl-card { display: flex; gap: 0.6rem; align-items: stretch; padding: 0.75rem; }
+    .bowl-main { flex: 1; min-width: 0; }
+    .bowl-meta { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--muted); font-size: 0.78rem; margin-bottom: 0.45rem; }
+    .bowl-teams { display: flex; flex-direction: column; gap: 0.35rem; }
+    .bowl-team { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.7rem; cursor: pointer; background: var(--card); }
+    .bowl-team.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+    .bowl-team.locked { cursor: default; opacity: 0.85; }
+    .bowl-team.correct { background: color-mix(in srgb, #16a34a 22%, var(--card)); }
+    .bowl-team.wrong { background: color-mix(in srgb, #dc2626 14%, var(--card)); }
+    .bowl-side { width: 92px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 0.25rem; }
+    .bowl-side select { width: 100%; padding: 0.35rem; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: inherit; }
+    .bowl-pts { font-weight: 700; font-size: 0.9rem; }
+    .bowl-result { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; }
+    .bowl-tabs { display: flex; gap: 0.4rem; margin: 0.6rem 0 0.8rem; }
   </style>
 </head>
 <body>
@@ -843,6 +857,7 @@
     <div class="nav-brand">🏈 College Pick'em</div>
     <div class="nav-links" id="nav-links">
       <button data-view="picks" class="active">My Picks</button>
+      <button data-view="bowls">Bowls</button>
       <button data-view="others">Group Picks</button>
       <button data-view="standings">Standings</button>
       <button data-view="notes">Commish Notes</button>
@@ -857,7 +872,7 @@
   </nav>
   <nav class="bottom-nav hidden" id="bottom-nav" aria-label="Main">
     <button type="button" data-view="picks" class="active"><span class="bn-icon">📝</span><span class="bn-label">Picks</span></button>
-    <button type="button" data-view="others"><span class="bn-icon">👥</span><span class="bn-label">Group</span></button>
+    <button type="button" data-view="bowls"><span class="bn-icon">🏆</span><span class="bn-label">Bowls</span></button>
     <button type="button" data-view="standings"><span class="bn-icon">📊</span><span class="bn-label">Standings</span></button>
     <button type="button" id="bottom-more-btn"><span class="bn-icon">☰</span><span class="bn-label">More</span></button>
   </nav>
@@ -866,6 +881,7 @@
     <div class="more-sheet-panel">
       <div class="more-sheet-handle"></div>
       <button type="button" data-view="notes" class="more-sheet-item">📝 Commish Notes</button>
+      <button type="button" data-view="others" class="more-sheet-item">👥 Group Picks</button>
       <button type="button" data-view="admin" id="more-admin-btn" class="more-sheet-item hidden">⚙️ Admin</button>
       <button type="button" id="more-theme-btn" class="more-sheet-item">🌓 Toggle theme</button>
       <button type="button" id="more-password-btn" class="more-sheet-item">🔑 Change password</button>
@@ -1049,6 +1065,40 @@
       </div>
       <p style="font-size:0.8rem;color:var(--muted);margin:0.5rem 0 0;">Tap a player name to see their picks for the selected week. Other players’ unstarted games stay hidden.</p>
       <div id="standings-picks-detail" style="margin-top:1rem;"></div>
+    </div>
+
+    <!-- BOWLS -->
+    <div id="view-bowls" class="view-section">
+      <h1>Bowl Pick'em</h1>
+      <p class="subtitle">Dec 21, 2026 – Jan 2, 2027. Pick the winner straight up, then assign a unique confidence from 1 (least) to the number of games (most).</p>
+      <div class="bowl-tabs">
+        <button class="btn btn-sm" id="bowls-tab-picks">My Picks</button>
+        <button class="btn btn-sm btn-outline" id="bowls-tab-standings">Standings</button>
+        <button class="btn btn-sm btn-outline hidden" id="bowls-load-slate">Load Bowl Slate</button>
+      </div>
+      <div id="bowls-picks-wrap">
+        <div id="bowls-list"></div>
+        <div class="status-bar" id="bowls-status">
+          <span id="bowls-status-text">No bowl slate yet.</span>
+          <button class="btn" id="bowls-save">Save Bowl Picks</button>
+        </div>
+        <p class="success-msg hidden" id="bowls-save-msg" style="margin-top:0.5rem;">Picks saved.</p>
+      </div>
+      <div id="bowls-standings-wrap" class="hidden">
+        <div class="card table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Player</th>
+                <th>Pts</th>
+                <th>Correct</th>
+              </tr>
+            </thead>
+            <tbody id="bowls-standings-body"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <!-- ADMIN -->
@@ -1537,7 +1587,7 @@
 
     function openPickWeeks() {
       return (allWeeks || []).filter(w =>
-        !(w.label === 'NFL Test' || w.week_number === -1) && w.picks_open
+        !(w.label === 'NFL Test' || w.week_number === -1 || w.week_number === 99 || /bowl/i.test(String(w.label || ''))) && w.picks_open
       );
     }
 
@@ -1565,6 +1615,7 @@
       if (v === 'admin') renderAdmin();
       if (v === 'picks') renderPicksEntry();
       if (v === 'notes') renderNotes();
+      if (v === 'bowls') await openBowls();
       showView(v);
       closeMoreSheet();
     }
@@ -1635,7 +1686,7 @@
 
     function renderWeekTabs() {
       // My Picks: only weeks still open. Group Picks + Standings: all published weeks.
-      const base = allWeeks.filter(w => !(w.label === 'NFL Test' || w.week_number === -1));
+      const base = allWeeks.filter(w => !(w.label === 'NFL Test' || w.week_number === -1 || w.week_number === 99 || /bowl/i.test(String(w.label || ''))));
       const openWeeks = base.filter(w => w.picks_open);
       const allForStandings = base.length ? base : openWeeks;
       const containers = [
@@ -2014,8 +2065,9 @@
 
     function isCollegeWeek(w) {
       if (!w) return false;
-      if (w.week_number === -1) return false;
+      if (w.week_number === -1 || w.week_number === 99) return false;
       if (/nfl/i.test(String(w.label || ''))) return false;
+      if (/bowl/i.test(String(w.label || ''))) return false;
       return true;
     }
 
@@ -5084,16 +5136,18 @@
       return null;
     }
 
-    async function fetchEspnScoreboard(dates, { sport = 'college-football', groups = '80' } = {}) {
+    async function fetchEspnScoreboard(dates, { sport = 'college-football', groups = '80', seasontype = '' } = {}) {
       const qsParts = [];
       if (dates) qsParts.push(`dates=${encodeURIComponent(dates)}`);
       qsParts.push(`sport=${encodeURIComponent(sport)}`);
       if (groups) qsParts.push(`groups=${encodeURIComponent(groups)}`);
+      if (seasontype) qsParts.push(`seasontype=${encodeURIComponent(seasontype)}`);
       const qs = qsParts.join('&');
       const groupParam = groups ? `&groups=${groups}` : '';
+      const seasonParam = seasontype ? `&seasontype=${seasontype}` : '';
       const path = sport === 'nfl'
         ? `football/nfl/scoreboard?limit=100${dates ? `&dates=${dates}` : ''}`
-        : `football/college-football/scoreboard?limit=500${groupParam}${dates ? `&dates=${dates}` : ''}`;
+        : `football/college-football/scoreboard?limit=500${groupParam}${dates ? `&dates=${dates}` : ''}${seasonParam}`;
       const espnUrl = `https://site.api.espn.com/apis/site/v2/sports/${path}`;
       const attempts = [
         `/api/espn-scoreboard?${qs}`,
@@ -5950,6 +6004,340 @@
       const cur = document.documentElement.getAttribute('data-theme') || 'dark';
       applyTheme(cur === 'light' ? 'dark' : 'light');
     };
+
+    // ---------- BOWLS ----------
+    let bowlWeekId = null;
+    let bowlGames = [];
+    let bowlPicks = {};
+    let bowlConf = {};
+    let bowlSheetId = null;
+    let bowlTab = 'picks';
+
+    function isBowlWindow(iso) {
+      const t = new Date(iso).getTime();
+      if (isNaN(t)) return false;
+      // Dec 21, 2026 00:00 CT through Jan 3, 2027 06:00 CT (includes Jan 2 night)
+      const start = Date.parse('2026-12-21T06:00:00Z');
+      const end = Date.parse('2027-01-03T12:00:00Z');
+      return t >= start && t < end;
+    }
+
+    function bowlWinnerSide(g) {
+      if (!g || g.status !== 'final') return null;
+      if (g.away_score == null || g.home_score == null) return null;
+      if (g.away_score === g.home_score) return 'push';
+      return g.away_score > g.home_score ? 'away' : 'home';
+    }
+
+    async function ensureBowlWeek() {
+      let week = (allWeeks || []).find(w => w.week_number === 99 || /bowl/i.test(String(w.label || '')));
+      if (week) {
+        bowlWeekId = week.id;
+        return week;
+      }
+      const { data, error } = await sb.from('weeks').insert({
+        label: 'Bowls',
+        week_number: 99,
+        season_year: 2026,
+        is_active: true,
+        picks_open: true
+      }).select('id, label, week_number, season_year, is_active, picks_open').single();
+      if (error) throw error;
+      allWeeks.push(data);
+      bowlWeekId = data.id;
+      return data;
+    }
+
+    async function openBowls() {
+      const loadBtn = document.getElementById('bowls-load-slate');
+      if (loadBtn) loadBtn.classList.toggle('hidden', !currentUser?.isAdmin);
+      try {
+        await loadWeeksFromSupabase();
+        const week = (allWeeks || []).find(w => w.week_number === 99 || /bowl/i.test(String(w.label || '')));
+        bowlWeekId = week ? week.id : null;
+        if (bowlWeekId) {
+          const { data, error } = await sb.from('games').select('*').eq('week_id', bowlWeekId).order('sort_order');
+          if (error) throw error;
+          bowlGames = (data || []).map((g, i) => mapGameRow(g, i)).sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff));
+          await refreshBowlScores();
+          await loadBowlPicks();
+        } else {
+          bowlGames = [];
+        }
+      } catch (e) {
+        console.error(e);
+        alert('Could not load bowls: ' + (e.message || e));
+      }
+      renderBowls();
+    }
+
+    async function refreshBowlScores() {
+      if (!bowlGames.length) return;
+      try {
+        const data = await fetchEspnScoreboard('', { groups: '', seasontype: '3' });
+        const events = data.events || [];
+        for (const g of bowlGames) {
+          const idMatch = String(g.notes || '').match(/espn:(\d+)/);
+          const ev = events.find(e => (idMatch && String(e.id) === idMatch[1]) || (
+            (e.competitions || [])[0]?.competitors?.some(c => teamMatches(g.away, c.team?.shortDisplayName || c.team?.displayName)) &&
+            (e.competitions || [])[0]?.competitors?.some(c => teamMatches(g.home, c.team?.shortDisplayName || c.team?.displayName))
+          ));
+          if (!ev) continue;
+          const comp = (ev.competitions && ev.competitions[0]) || {};
+          const cs = comp.competitors || [];
+          const away = cs.find(c => c.homeAway === 'away');
+          const home = cs.find(c => c.homeAway === 'home');
+          if (!away || !home) continue;
+          const st = (ev.status && ev.status.type) || {};
+          let status = 'scheduled';
+          if (st.completed || st.name === 'STATUS_FINAL') status = 'final';
+          else if (st.state === 'in' || /IN_PROGRESS|HALFTIME/i.test(st.name || '')) status = 'live';
+          const awayScore = away.score != null && away.score !== '' ? parseInt(away.score, 10) : null;
+          const homeScore = home.score != null && home.score !== '' ? parseInt(home.score, 10) : null;
+          if (status === 'scheduled') continue;
+          g.away_score = awayScore;
+          g.home_score = homeScore;
+          g.status = status;
+          if (g._fromDb) {
+            await sb.from('games').update({ away_score: awayScore, home_score: homeScore, status }).eq('id', g.id);
+          }
+        }
+      } catch (e) {
+        console.warn('bowl scores', e);
+      }
+    }
+
+    async function loadBowlPicks() {
+      bowlPicks = {};
+      bowlConf = {};
+      bowlSheetId = null;
+      if (!currentUser || !bowlWeekId) return;
+      const { data: sheet } = await sb.from('pick_sheets').select('id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle();
+      if (!sheet) return;
+      bowlSheetId = sheet.id;
+      const { data: rows } = await sb.from('picks').select('game_id, selection, confidence').eq('pick_sheet_id', sheet.id);
+      (rows || []).forEach(r => {
+        if (r.selection) bowlPicks[r.game_id] = r.selection;
+        if (r.confidence != null) bowlConf[r.game_id] = Number(r.confidence);
+      });
+    }
+
+    function renderBowls() {
+      const picksWrap = document.getElementById('bowls-picks-wrap');
+      const standWrap = document.getElementById('bowls-standings-wrap');
+      const tabPicks = document.getElementById('bowls-tab-picks');
+      const tabStand = document.getElementById('bowls-tab-standings');
+      if (tabPicks) tabPicks.className = 'btn btn-sm' + (bowlTab === 'picks' ? '' : ' btn-outline');
+      if (tabStand) tabStand.className = 'btn btn-sm' + (bowlTab === 'standings' ? '' : ' btn-outline');
+      if (picksWrap) picksWrap.classList.toggle('hidden', bowlTab !== 'picks');
+      if (standWrap) standWrap.classList.toggle('hidden', bowlTab !== 'standings');
+      if (bowlTab === 'standings') {
+        renderBowlStandings();
+        return;
+      }
+      const list = document.getElementById('bowls-list');
+      const status = document.getElementById('bowls-status-text');
+      if (!list) return;
+      if (!bowlGames.length) {
+        list.innerHTML = '<div class="card"><p class="subtitle">No bowl slate yet. An admin needs to click Load Bowl Slate.</p></div>';
+        if (status) status.textContent = 'No bowl slate yet.';
+        return;
+      }
+      const n = bowlGames.length;
+      const used = new Set(Object.values(bowlConf).filter(v => v != null));
+      list.innerHTML = bowlGames.map(g => {
+        const locked = isLocked(g);
+        const pick = bowlPicks[g.id] || '';
+        const conf = bowlConf[g.id] || '';
+        const winner = bowlWinnerSide(g);
+        const options = ['<option value="">Pts</option>'];
+        for (let i = 1; i <= n; i++) {
+          const taken = used.has(i) && conf !== i;
+          options.push(`<option value="${i}" ${conf === i ? 'selected' : ''} ${taken ? 'disabled' : ''}>${i}</option>`);
+        }
+        const sideBtn = (side, name) => {
+          const picked = pick === side;
+          let cls = 'bowl-team' + (picked ? ' picked' : '') + (locked ? ' locked' : '');
+          if (winner && picked) cls += winner === side ? ' correct' : (winner === 'push' ? '' : ' wrong');
+          return `<button type="button" class="${cls}" data-bowl-pick="${g.id}" data-side="${side}" ${locked ? 'disabled' : ''}>
+            <span>${escapeHtml(name)}</span>
+            <span>${g.status === 'final' ? (side === 'away' ? (g.away_score ?? '') : (g.home_score ?? '')) : ''}</span>
+          </button>`;
+        };
+        let result = '';
+        if (winner && pick) {
+          if (winner === 'push') result = '<div class="bowl-result">PUSH</div>';
+          else if (winner === pick) result = `<div class="bowl-result" style="color:#16a34a;">CORRECT · ${conf || 0}</div>`;
+          else result = '<div class="bowl-result" style="color:#dc2626;">WRONG</div>';
+        } else if (locked) {
+          result = '<div class="bowl-result">🔒</div>';
+        }
+        return `<div class="card bowl-card">
+          <div class="bowl-main">
+            <div class="bowl-meta"><span>${escapeHtml(formatGameDateFromGame(g))} · ${escapeHtml(formatGameTime(g))}</span><span>${escapeHtml(g.tv || '')}</span></div>
+            <div class="bowl-teams">
+              ${sideBtn('away', g.away)}
+              ${sideBtn('home', g.home)}
+            </div>
+          </div>
+          <div class="bowl-side">
+            ${result}
+            <select data-bowl-conf="${g.id}" ${locked ? 'disabled' : ''}>${options.join('')}</select>
+          </div>
+        </div>`;
+      }).join('');
+      list.querySelectorAll('[data-bowl-pick]').forEach(btn => {
+        btn.onclick = () => {
+          bowlPicks[btn.dataset.bowlPick] = btn.dataset.side;
+          renderBowls();
+        };
+      });
+      list.querySelectorAll('[data-bowl-conf]').forEach(sel => {
+        sel.onchange = () => {
+          const v = sel.value ? Number(sel.value) : null;
+          if (v == null) delete bowlConf[sel.dataset.bowlConf];
+          else bowlConf[sel.dataset.bowlConf] = v;
+          renderBowls();
+        };
+      });
+      const picked = bowlGames.filter(g => bowlPicks[g.id]).length;
+      const ranked = bowlGames.filter(g => bowlConf[g.id]).length;
+      if (status) status.textContent = `${picked}/${n} winners · ${ranked}/${n} confidence assigned`;
+    }
+
+    async function saveBowlPicks() {
+      if (!currentUser) return alert('Log in first.');
+      if (!bowlWeekId) return alert('No bowl slate yet.');
+      const n = bowlGames.length;
+      const confs = bowlGames.map(g => bowlConf[g.id]).filter(v => v != null);
+      if (new Set(confs).size !== confs.length) return alert('Confidence points must be unique.');
+      try {
+        const now = new Date().toISOString();
+        if (!bowlSheetId) {
+          const { data, error } = await sb.from('pick_sheets').upsert({
+            user_id: currentUser.id,
+            week_id: bowlWeekId,
+            submitted_at: now,
+            updated_at: now
+          }, { onConflict: 'user_id,week_id' }).select('id').single();
+          if (error) throw error;
+          bowlSheetId = data.id;
+        }
+        const rows = bowlGames.filter(g => bowlPicks[g.id] || bowlConf[g.id]).map(g => ({
+          pick_sheet_id: bowlSheetId,
+          game_id: g.id,
+          selection: bowlPicks[g.id] || 'away',
+          confidence: bowlConf[g.id] || null,
+          updated_at: now
+        }));
+        if (rows.length) {
+          const { error } = await sb.from('picks').upsert(rows, { onConflict: 'pick_sheet_id,game_id' });
+          if (error) throw error;
+        }
+        const msg = document.getElementById('bowls-save-msg');
+        if (msg) {
+          msg.classList.remove('hidden');
+          setTimeout(() => msg.classList.add('hidden'), 2500);
+        }
+      } catch (e) {
+        alert('Could not save bowl picks: ' + (e.message || e) + '\n\nIf this mentions confidence, run bowls-setup.sql in Supabase.');
+      }
+    }
+
+    async function renderBowlStandings() {
+      const body = document.getElementById('bowls-standings-body');
+      if (!body || !bowlWeekId) {
+        if (body) body.innerHTML = '<tr><td colspan="4">No bowl slate yet.</td></tr>';
+        return;
+      }
+      const { data: sheets } = await sb.from('pick_sheets').select('id, user_id').eq('week_id', bowlWeekId);
+      const { data: profiles } = await sb.from('profiles').select('id, display_name');
+      const nameOf = id => (profiles || []).find(p => p.id === id)?.display_name || 'Player';
+      const sheetIds = (sheets || []).map(s => s.id);
+      let picks = [];
+      if (sheetIds.length) {
+        const { data } = await sb.from('picks').select('pick_sheet_id, game_id, selection, confidence').in('pick_sheet_id', sheetIds);
+        picks = data || [];
+      }
+      const rows = (sheets || []).map(s => {
+        let pts = 0, correct = 0, played = 0;
+        picks.filter(p => p.pick_sheet_id === s.id).forEach(p => {
+          const g = bowlGames.find(x => x.id === p.game_id);
+          const winner = bowlWinnerSide(g);
+          if (!winner || winner === 'push') return;
+          played++;
+          if (p.selection === winner) {
+            correct++;
+            pts += Number(p.confidence || 0);
+          }
+        });
+        return { name: nameOf(s.user_id), pts, correct, played };
+      }).sort((a, b) => b.pts - a.pts || b.correct - a.correct || a.name.localeCompare(b.name));
+      body.innerHTML = rows.length
+        ? rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.name)}</td><td>${r.pts}</td><td>${r.correct}/${r.played}</td></tr>`).join('')
+        : '<tr><td colspan="4">No picks yet.</td></tr>';
+    }
+
+    async function loadBowlSlateFromEspn() {
+      if (!currentUser?.isAdmin) return;
+      const btn = document.getElementById('bowls-load-slate');
+      if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+      try {
+        const week = await ensureBowlWeek();
+        const data = await fetchEspnScoreboard('', { groups: '', seasontype: '3' });
+        const events = (data.events || []).filter(ev => isBowlWindow(ev.date));
+        events.sort((a, b) => new Date(a.date) - new Date(b.date));
+        let saved = 0;
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i];
+          const comp = (ev.competitions && ev.competitions[0]) || {};
+          const cs = comp.competitors || [];
+          const away = cs.find(c => c.homeAway === 'away') || {};
+          const home = cs.find(c => c.homeAway === 'home') || {};
+          const awayName = away.team?.shortDisplayName || away.team?.displayName || 'TBD';
+          const homeName = home.team?.shortDisplayName || home.team?.displayName || 'TBD';
+          const kick = comp.date || ev.date;
+          const ymd = formatInAppTz(kick, { year: 'numeric', month: '2-digit', day: '2-digit' });
+          const parts = (ymd || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+          const date = parts ? `${parts[3]}-${parts[1].padStart(2,'0')}-${parts[2].padStart(2,'0')}` : null;
+          const time = formatInAppTz(kick, { hour: 'numeric', minute: '2-digit', hour12: true });
+          const tv = (comp.broadcasts || []).map(b => b.names?.[0] || b.shortName).filter(Boolean)[0] || '';
+          const note = `espn:${ev.id}`;
+          const { data: existing } = await sb.from('games').select('id').eq('week_id', week.id).ilike('notes', `%espn:${ev.id}%`).maybeSingle();
+          const payload = {
+            week_id: week.id,
+            sort_order: i + 1,
+            away_team: awayName,
+            home_team: homeName,
+            odds: 0,
+            game_time: time,
+            tv,
+            game_date: date,
+            kickoff_at: kick,
+            notes: note,
+            is_tiebreaker: false,
+            status: 'scheduled'
+          };
+          if (existing) {
+            await sb.from('games').update(payload).eq('id', existing.id);
+          } else {
+            await sb.from('games').insert(payload);
+          }
+          saved++;
+        }
+        alert(`Bowl slate ready: ${saved} games.`);
+        await openBowls();
+      } catch (e) {
+        alert('Could not load bowl slate: ' + (e.message || e));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Load Bowl Slate'; }
+      }
+    }
+
+    document.getElementById('bowls-tab-picks').onclick = () => { bowlTab = 'picks'; renderBowls(); };
+    document.getElementById('bowls-tab-standings').onclick = () => { bowlTab = 'standings'; renderBowls(); };
+    document.getElementById('bowls-save').onclick = () => saveBowlPicks();
+    document.getElementById('bowls-load-slate').onclick = () => loadBowlSlateFromEspn();
 
     // ---------- INIT ----------
     document.getElementById('main-nav').style.display = 'none';
