@@ -853,9 +853,28 @@
     .bowl-tabs, .bowl-rank-menu { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.6rem 0 0.8rem; }
     .bowl-rank-menu { margin-top: 0; padding: 0.7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
     @media (max-width: 640px) {
-      .bowl-teams { flex-wrap: wrap; }
-      .bowl-team { flex: 1 1 42%; }
-      .bowl-conf { margin-left: auto; }
+      .bowl-teams {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+        gap: 0.35rem 0.55rem;
+      }
+      .bowl-teams .bowl-team:first-of-type { grid-column: 1; grid-row: 1; }
+      .bowl-teams .bowl-team:last-of-type { grid-column: 1; grid-row: 2; }
+      .bowl-vs { display: none; }
+      .bowl-conf {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: center;
+        justify-self: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.2rem;
+      }
+      .bowl-team { width: 100%; }
+      .bowl-team .team-name { white-space: normal; overflow: visible; text-overflow: unset; }
     }
   </style>
 </head>
