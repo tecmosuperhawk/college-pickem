@@ -6189,6 +6189,7 @@
         // Always reload saved picks. This is one fast query.
         jobs.push(loadBowlPicks());
         await Promise.all(jobs);
+        applyDefaultAscendingConf();
       } catch (e) {
         console.error(e);
       }
@@ -6264,6 +6265,19 @@
       } catch (e) {
         console.warn('bowl scores', e);
       }
+    }
+
+    function applyDefaultAscendingConf() {
+      if (!bowlGames.length) return;
+      const used = new Set(Object.values(bowlConf).filter(v => v != null));
+      const open = bowlGames.filter(g => bowlConf[g.id] == null && !isLocked(g));
+      let n = 1;
+      open.forEach(g => {
+        while (used.has(n)) n++;
+        bowlConf[g.id] = n;
+        used.add(n);
+        n++;
+      });
     }
 
     async function loadBowlPicks() {
