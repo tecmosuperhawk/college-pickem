@@ -6160,14 +6160,15 @@
     async function openBowls(force) {
       const loadBtn = document.getElementById('bowls-load-slate');
       if (loadBtn) loadBtn.classList.toggle('hidden', !currentUser?.isAdmin);
-      // Switch immediately so the tap feels instant
       showView('bowls');
+      if (force) {
+        bowlGames = [];
+        bowlSheetId = null;
+        bowlScoreFetchedAt = 0;
+      }
+      // Paint anything we already have so the tap is instant
+      if (bowlGames.length) renderBowls();
       try {
-        if (force) {
-          bowlGames = [];
-          bowlSheetId = null;
-          bowlScoreFetchedAt = 0;
-        }
         if (!bowlWeekId || force) {
           const cached = (allWeeks || []).find(w => w.week_number === 99 || /bowl/i.test(String(w.label || '')));
           if (cached) bowlWeekId = cached.id;
@@ -6177,18 +6178,22 @@
             bowlWeekId = week ? week.id : null;
           }
         }
-        if (bowlWeekId && !bowlGames.length) {
-          const { data, error } = await sb.from('games').select('*').eq('week_id', bowlWeekId).order('sort_order');
-          if (error) throw error;
-          bowlGames = (data || []).map((g, i) => mapGameRow(g, i)).sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff));
+        const jobs = [];
+        if (bowlWeekId && (!bowlGames.length || force)) {
+          jobs.push((async () => {
+            const { data, error } = await sb.from('games').select('*').eq('week_id', bowlWeekId).order('sort_order');
+            if (error) throw error;
+            bowlGames = (data || []).map((g, i) => mapGameRow(g, i)).sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff));
+          })());
         }
-        if (!bowlSheetId) await loadBowlPicks();
+        // Always reload saved picks. This is one fast query.
+        jobs.push(loadBowlPicks());
+        await Promise.all(jobs);
       } catch (e) {
         console.error(e);
       }
       renderBowls();
       startBowlScorePolling();
-      // Scores refresh after the page is already up
       refreshBowlScores().then(() => {
         if (document.getElementById('view-bowls')?.classList.contains('active')) renderBowls();
       });
@@ -6262,25 +6267,26 @@
     }
 
     async function loadBowlPicks() {
-      bowlPicks = {};
-      bowlConf = {};
-      bowlSheetId = null;
       if (!currentUser || !bowlWeekId) return;
-      const { data: sheet, error: sheetErr } = await sb.from('pick_sheets').select('id, blowout_game_id, closest_game_id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle();
+      let sheet = null;
+      let sheetErr = null;
+      ({ data: sheet, error: sheetErr } = await sb.from('pick_sheets').select('id, blowout_game_id, closest_game_id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle());
       if (sheetErr && /blowout_game_id|closest_game_id/.test(sheetErr.message || '')) {
-        const { data: basic } = await sb.from('pick_sheets').select('id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle();
-        if (basic) bowlSheetId = basic.id;
-        return;
+        ({ data: sheet } = await sb.from('pick_sheets').select('id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle());
       }
       if (!sheet) return;
       bowlSheetId = sheet.id;
       bowlBlowout = sheet.blowout_game_id || '';
       bowlClosest = sheet.closest_game_id || '';
       const { data: rows } = await sb.from('picks').select('game_id, selection, confidence').eq('pick_sheet_id', sheet.id);
+      const nextPicks = {};
+      const nextConf = {};
       (rows || []).forEach(r => {
-        if (r.selection) bowlPicks[r.game_id] = r.selection;
-        if (r.confidence != null) bowlConf[r.game_id] = Number(r.confidence);
+        if (r.selection) nextPicks[r.game_id] = r.selection;
+        if (r.confidence != null) nextConf[r.game_id] = Number(r.confidence);
       });
+      bowlPicks = nextPicks;
+      bowlConf = nextConf;
     }
 
     function slateTeamName(espnName) {
