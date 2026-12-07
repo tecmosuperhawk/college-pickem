@@ -6380,54 +6380,98 @@
       const list = document.getElementById('bowls-group-list');
       const detail = document.getElementById('bowls-group-detail');
       if (!list || !bowlWeekId) return;
+      if (detail) detail.innerHTML = '';
       const { data: sheets } = await sb.from('pick_sheets').select('id, user_id').eq('week_id', bowlWeekId);
       const { data: profiles } = await sb.from('profiles').select('id, display_name');
       const nameOf = id => (profiles || []).find(p => p.id === id)?.display_name || 'Player';
-      const people = (sheets || []).map(s => ({ ...s, name: nameOf(s.user_id) })).sort((a, b) => a.name.localeCompare(b.name));
-      list.innerHTML = people.length
-        ? people.map(p => `<button class="btn btn-sm btn-outline" data-bowl-user="${p.id}" style="margin:0 0.35rem 0.35rem 0;">${escapeHtml(p.name)}</button>`).join('')
-        : '<p class="subtitle">No bowl picks yet.</p>';
-      list.querySelectorAll('[data-bowl-user]').forEach(btn => {
-        btn.onclick = () => showBowlGroupDetail(btn.dataset.bowlUser, people);
+      const people = (sheets || []).map(s => ({
+        sheetId: s.id,
+        userId: s.user_id,
+        name: nameOf(s.user_id),
+        isYou: s.user_id === currentUser?.id
+      }));
+      if (currentUser && !people.some(p => p.isYou)) {
+        people.push({ sheetId: null, userId: currentUser.id, name: currentUser.name || 'You', isYou: true });
+      }
+      const sheetIds = people.map(p => p.sheetId).filter(Boolean);
+      let allPicks = [];
+      if (sheetIds.length) {
+        const { data } = await sb.from('picks').select('pick_sheet_id, game_id, selection, confidence').in('pick_sheet_id', sheetIds);
+        allPicks = data || [];
+      }
+      const picksBySheet = {};
+      allPicks.forEach(p => {
+        if (!picksBySheet[p.pick_sheet_id]) picksBySheet[p.pick_sheet_id] = {};
+        picksBySheet[p.pick_sheet_id][p.game_id] = p;
       });
-      if (detail) detail.innerHTML = '';
-    }
+      const rows = people.map(p => {
+        const picks = picksBySheet[p.sheetId] || {};
+        let pts = 0, correct = 0;
+        bowlGames.forEach(g => {
+          const pick = picks[g.id];
+          const winner = bowlWinnerSide(g);
+          if (pick && winner && winner !== 'push' && pick.selection === winner) {
+            correct++;
+            pts += Number(pick.confidence || 0);
+          }
+        });
+        return { ...p, picks, pts, correct };
+      }).sort((a, b) => a.name.localeCompare(b.name));
 
-    async function showBowlGroupDetail(sheetId, people) {
-      const detail = document.getElementById('bowls-group-detail');
-      const person = (people || []).find(p => p.id === sheetId);
-      const { data: picks } = await sb.from('picks').select('game_id, selection, confidence').eq('pick_sheet_id', sheetId);
-      const byGame = {};
-      (picks || []).forEach(p => { byGame[p.game_id] = p; });
-      const isMine = person?.user_id === currentUser?.id;
-      let correct = 0, pts = 0;
-      const rows = bowlGames.map(g => {
-        const p = byGame[g.id];
-        const locked = isLocked(g);
-        const winner = bowlWinnerSide(g);
-        const hidePick = !isMine && !locked;
-        const team = hidePick ? '🔒' : (p ? (p.selection === 'away' ? g.away : g.home) : '—');
-        const confTxt = !hidePick && p && p.confidence ? ` (${p.confidence})` : '';
-        let mark = hidePick ? '🔒' : '';
-        if (!hidePick && winner && p) {
-          if (winner === 'push') mark = 'PUSH';
-          else if (p.selection === winner) { mark = '✓'; correct++; pts += Number(p.confidence || 0); }
-          else mark = '✗';
-        } else if (!hidePick && !locked) mark = '🔒';
-        const score = (g.status === 'final' || g.status === 'live') && g.away_score != null
-          ? `${g.away_score}-${g.home_score}` : '';
-        return `<tr>
-          <td>${escapeHtml(bowlNameOf(g) || `${g.away} vs ${g.home}`)}</td>
-          <td>${escapeHtml(team)}${escapeHtml(confTxt)}</td>
-          <td>${score}</td>
-          <td>${mark}</td>
+      if (!bowlGames.length) {
+        list.innerHTML = '<p class="subtitle">No bowl slate yet.</p>';
+        return;
+      }
+
+      const headGames = bowlGames.map(g => {
+        const lock = isLocked(g) ? '' : ' 🔒';
+        const title = `${bowlNameOf(g) || 'Bowl'} · ${g.away} vs ${g.home}`;
+        return `<th class="gp-game-head" title="${escapeHtml(title)}">
+          <div class="gp-game-head-inner">
+            <div class="gp-helms">${teamHelmetHtml(g.away, 22)}<span style="color:var(--muted);font-size:0.6rem;">vs</span>${teamHelmetHtml(g.home, 22)}</div>
+            <div class="gp-match">${escapeHtml(bowlNameOf(g) || g.away)}${lock}</div>
+          </div>
+        </th>`;
+      }).join('');
+
+      const body = rows.map(p => {
+        const cells = bowlGames.map(g => {
+          const pick = p.picks[g.id];
+          const locked = isLocked(g);
+          if (!locked && !p.isYou) return `<td class="gp-pick lock" title="Locked until kickoff">🔒</td>`;
+          if (!pick || !pick.selection) return `<td class="gp-pick lock">—</td>`;
+          const team = pick.selection === 'away' ? g.away : g.home;
+          const winner = bowlWinnerSide(g);
+          let cls = 'gp-pick';
+          let mark = '';
+          if (winner === 'push') mark = '<span class="gp-mark">P</span>';
+          else if (winner && pick.selection === winner) { cls += ' ok'; mark = '<span class="gp-mark">✓</span>'; }
+          else if (winner) { cls += ' bad'; mark = '<span class="gp-mark">✗</span>'; }
+          else if (!locked) mark = '<span class="gp-mark">🔒</span>';
+          const conf = pick.confidence ? `<span class="gp-name">${pick.confidence}</span>` : '';
+          return `<td class="${cls}" title="${escapeHtml(team)}${pick.confidence ? ' · ' + pick.confidence : ''}">${teamHelmetHtml(team, 28)}${mark}<span class="gp-name">${escapeHtml(team)}</span>${conf}</td>`;
+        }).join('');
+        return `<tr class="${p.isYou ? 'gp-you' : ''}">
+          <td class="gp-sticky"><strong>${escapeHtml(p.name)}</strong>${p.isYou ? ' <span style="color:var(--muted);font-size:0.7rem;">(you)</span>' : ''}</td>
+          ${cells}
+          <td class="gp-total">${p.pts}</td>
         </tr>`;
       }).join('');
-      detail.innerHTML = `<div class="card table-wrap" style="margin-top:0.75rem;">
-        <strong>${escapeHtml(person?.name || 'Player')}</strong>
-        <p class="subtitle">${pts} pts · ${correct} correct</p>
-        <table><thead><tr><th>Bowl</th><th>Pick</th><th>Score</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-      </div>`;
+
+      list.innerHTML = `
+        <p class="subtitle" style="margin-bottom:0.75rem;">Your picks show as soon as you save them. Other players stay locked until kickoff. A ✓ or ✗ appears when the game is final.</p>
+        <div class="card table-wrap" style="overflow-x:auto;">
+          <table class="gp-grid">
+            <thead>
+              <tr>
+                <th class="gp-sticky">Player</th>
+                ${headGames}
+                <th class="gp-total">Pts</th>
+              </tr>
+            </thead>
+            <tbody>${body || '<tr><td colspan="99">No picks yet.</td></tr>'}</tbody>
+          </table>
+        </div>`;
     }
 
     async function renderBowlStandings() {
