@@ -1077,7 +1077,7 @@
     <!-- BOWLS -->
     <div id="view-bowls" class="view-section">
       <h1>Bowl Pick'em</h1>
-      <p class="subtitle">Dec 21, 2026 – Jan 2, 2027. Pick the winner straight up, then assign a unique confidence from 1 (least) to the number of games (most).</p>
+      <p class="subtitle">Dec 21, 2026 – Jan 2, 2027. Pick the winner straight up, then assign a unique confidence from 1 (least) to the number of games (most). You can save a partial slate and finish the rest later.</p>
       <div class="bowl-tabs">
         <button class="btn btn-sm" id="bowls-tab-picks">My Picks</button>
         <button class="btn btn-sm btn-outline" id="bowls-tab-group">Group Picks</button>
@@ -6324,9 +6324,10 @@
     async function saveBowlPicks() {
       if (!currentUser) return alert('Log in first.');
       if (!bowlWeekId) return alert('No bowl slate yet.');
-      const n = bowlGames.length;
       const confs = bowlGames.map(g => bowlConf[g.id]).filter(v => v != null);
       if (new Set(confs).size !== confs.length) return alert('Confidence points must be unique.');
+      const ready = bowlGames.filter(g => bowlPicks[g.id]);
+      if (!ready.length) return alert('Pick at least one game before saving.');
       try {
         const now = new Date().toISOString();
         if (!bowlSheetId) {
@@ -6339,21 +6340,25 @@
           if (error) throw error;
           bowlSheetId = data.id;
         }
-        const rows = bowlGames.filter(g => bowlPicks[g.id] || bowlConf[g.id]).map(g => ({
+        // Partial save: only games the user has actually picked.
+        const rows = ready.map(g => ({
           pick_sheet_id: bowlSheetId,
           game_id: g.id,
-          selection: bowlPicks[g.id] || 'away',
+          selection: bowlPicks[g.id],
           confidence: bowlConf[g.id] || null,
           updated_at: now
         }));
-        if (rows.length) {
-          const { error } = await sb.from('picks').upsert(rows, { onConflict: 'pick_sheet_id,game_id' });
-          if (error) throw error;
-        }
+        const { error } = await sb.from('picks').upsert(rows, { onConflict: 'pick_sheet_id,game_id' });
+        if (error) throw error;
+        const n = bowlGames.length;
+        const missing = n - ready.length;
         const msg = document.getElementById('bowls-save-msg');
         if (msg) {
+          msg.textContent = missing
+            ? `Picks saved. ${ready.length} of ${n} games saved — finish the rest anytime before they lock.`
+            : 'Picks saved successfully.';
           msg.classList.remove('hidden');
-          setTimeout(() => msg.classList.add('hidden'), 2500);
+          setTimeout(() => msg.classList.add('hidden'), 4000);
         }
       } catch (e) {
         alert('Could not save bowl picks: ' + (e.message || e) + '\n\nIf this mentions confidence, run bowls-setup.sql in Supabase.');
