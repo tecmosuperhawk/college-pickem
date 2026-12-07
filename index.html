@@ -6131,12 +6131,30 @@
           else if (st.state === 'in' || /IN_PROGRESS|HALFTIME/i.test(st.name || '')) status = 'live';
           const awayScore = away.score != null && away.score !== '' ? parseInt(away.score, 10) : null;
           const homeScore = home.score != null && home.score !== '' ? parseInt(home.score, 10) : null;
-          if (status === 'scheduled') continue;
-          g.away_score = awayScore;
-          g.home_score = homeScore;
-          g.status = status;
+          const awayRecord = espnTeamRecord(away);
+          const homeRecord = espnTeamRecord(home);
+          const awayRank = espnTeamRank(away);
+          const homeRank = espnTeamRank(home);
+          if (status === 'scheduled' && !awayRecord && !homeRecord) continue;
+          g.away_score = status === 'scheduled' ? g.away_score : awayScore;
+          g.home_score = status === 'scheduled' ? g.home_score : homeScore;
+          if (status !== 'scheduled') g.status = status;
+          if (awayRecord) g.away_record = awayRecord;
+          if (homeRecord) g.home_record = homeRecord;
+          if (awayRank) g.away_rank = awayRank;
+          if (homeRank) g.home_rank = homeRank;
           if (g._fromDb) {
-            await sb.from('games').update({ away_score: awayScore, home_score: homeScore, status }).eq('id', g.id);
+            const patch = {};
+            if (status !== 'scheduled') {
+              patch.away_score = awayScore;
+              patch.home_score = homeScore;
+              patch.status = status;
+            }
+            if (awayRecord) patch.away_record = awayRecord;
+            if (homeRecord) patch.home_record = homeRecord;
+            if (awayRank) patch.away_rank = awayRank;
+            if (homeRank) patch.home_rank = homeRank;
+            if (Object.keys(patch).length) await sb.from('games').update(patch).eq('id', g.id);
           }
         }
       } catch (e) {
@@ -6259,7 +6277,7 @@
             : '';
           return `<button type="button" class="${cls}" data-bowl-pick="${g.id}" data-side="${side}" ${locked ? 'disabled' : ''}>
             ${teamHelmetHtml(name, 28)}
-            <span class="team-name">${escapeHtml(name)}</span>
+            <span class="team-name">${teamNameHtml(g, side)}</span>
             <span>${score}</span>
           </button>`;
         };
@@ -6556,7 +6574,11 @@
             kickoff_at: kick,
             notes: note,
             is_tiebreaker: false,
-            status: 'scheduled'
+            status: 'scheduled',
+            away_record: espnTeamRecord(away) || null,
+            home_record: espnTeamRecord(home) || null,
+            away_rank: espnTeamRank(away),
+            home_rank: espnTeamRank(home)
           };
           if (existing) {
             await sb.from('games').update(payload).eq('id', existing.id);
