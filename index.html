@@ -839,21 +839,23 @@
     .bowl-card { padding: 0; overflow: hidden; }
     .bowl-meta { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; color: var(--muted); font-size: 0.78rem; padding: 0.45rem 1rem; background: rgba(0,0,0,0.25); }
     .bowl-name { font-weight: 700; color: var(--text); }
-    .bowl-teams { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.4rem; padding: 0.7rem 1rem; align-items: center; }
-    .bowl-team { display: flex; justify-content: flex-start; align-items: center; gap: 0.45rem; border: 2px solid transparent; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer; background: var(--card); min-width: 0; }
-    .bowl-team.picked { border-color: var(--accent); background: var(--pick-bg); }
+    .bowl-teams { display: flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.6rem; }
+    .bowl-team { display: flex; align-items: center; gap: 0.4rem; flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 999px; padding: 0.35rem 0.65rem; cursor: pointer; background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+    .bowl-team.picked { border-color: var(--accent); background: var(--pick-bg); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
     .bowl-team.locked { cursor: default; opacity: 0.9; }
-    .bowl-team.correct { border-color: #111827; border-width: 3px; background: repeating-linear-gradient(-45deg, rgba(34,197,94,0.2), rgba(34,197,94,0.2) 6px, rgba(34,197,94,0.05) 6px, rgba(34,197,94,0.05) 12px); }
-    .bowl-team.wrong { border-color: #111827; border-style: dashed; border-width: 3px; background: repeating-linear-gradient(45deg, rgba(239,68,68,0.18), rgba(239,68,68,0.18) 6px, rgba(239,68,68,0.04) 6px, rgba(239,68,68,0.04) 12px); }
-    .bowl-vs { color: var(--muted); font-size: 0.75rem; font-weight: 700; }
-    .bowl-foot { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.45rem 1rem 0.7rem; }
-    .bowl-foot select { min-width: 72px; padding: 0.35rem; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: inherit; }
-    .bowl-result { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.03em; }
+    .bowl-team.correct { border-color: #111827; border-width: 2px; background: repeating-linear-gradient(-45deg, rgba(34,197,94,0.2), rgba(34,197,94,0.2) 6px, rgba(34,197,94,0.05) 6px, rgba(34,197,94,0.05) 12px); }
+    .bowl-team.wrong { border-color: #111827; border-style: dashed; border-width: 2px; background: repeating-linear-gradient(45deg, rgba(239,68,68,0.18), rgba(239,68,68,0.18) 6px, rgba(239,68,68,0.04) 6px, rgba(239,68,68,0.04) 12px); }
+    .bowl-team .team-name { font-weight: 700; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bowl-vs { color: var(--muted); font-size: 0.7rem; font-weight: 700; flex: 0 0 auto; }
+    .bowl-conf { flex: 0 0 auto; }
+    .bowl-conf select { width: 64px; padding: 0.3rem; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: inherit; }
+    .bowl-result { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.03em; }
     .bowl-tabs, .bowl-rank-menu { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.6rem 0 0.8rem; }
     .bowl-rank-menu { margin-top: 0; padding: 0.7rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-    @media (max-width: 520px) {
-      .bowl-teams { grid-template-columns: 1fr; }
-      .bowl-vs { text-align: center; }
+    @media (max-width: 640px) {
+      .bowl-teams { flex-wrap: wrap; }
+      .bowl-team { flex: 1 1 42%; }
+      .bowl-conf { margin-left: auto; }
     }
   </style>
 </head>
@@ -6153,7 +6155,7 @@
 
     function slateTeamName(espnName) {
       const raw = String(espnName || '').trim();
-      if (!raw || raw === 'TBD') return 'TBD';
+      if (!raw || /^tbd$/i.test(raw)) return 'TBD';
       const aliases = {
         'app state': 'Appalachian State',
         'appalachian state': 'Appalachian State',
@@ -6167,6 +6169,8 @@
         'georgia southern': 'Georgia Southern',
         'miami oh': 'Miami OH',
         'miami ohio': 'Miami OH',
+        'miami fl': 'Miami FL',
+        'miami florida': 'Miami FL',
         'jax state': 'Jacksonville State',
         'jacksonville state': 'Jacksonville State',
         'n dakota st': 'North Dakota State',
@@ -6177,13 +6181,20 @@
         'oregon st': 'Oregon State',
         'c michigan': 'Central Michigan',
         'ole miss': 'Ole Miss',
-        'mississippi': 'Ole Miss'
+        'louisiana': 'Louisiana',
+        'louisiana ragin cajuns': 'Louisiana',
+        'southern miss': 'Southern Miss',
+        'southern mississippi': 'Southern Miss'
       };
-      const key = normTeamKey(raw);
+      const stripped = raw.replace(/\s+(mountaineers|blue raiders|broncos|bobcats|eagles|redhawks|wildcats|huskies|falcons|beavers|lobos|cowboys|green wave|rebels|cavaliers|panthers|fighting illini|tar heels|thundering herd|chippewas|golden gophers|knights|black knights|hokies|blue devils|pirates|gamecocks|cougars|ducks|cardinals|nittany lions|utes|gators|cornhuskers|mustangs|bruins|trojans|bears|fighting irish|bulldogs|demon deacons|sooners|badgers|tigers|bison|cyclones|blue hens|ragin'? cajuns|roadrunners|aztecs|rockets|flames|mean green|owls|bulls|jaguars|bearcats|crimson tide|hoosiers|hawkeyes|volunteers|longhorns|red raiders|hurricanes|golden hurricane|sun devils).*$/i, '').trim();
+      const key = normTeamKey(stripped);
       if (aliases[key]) return aliases[key];
-      const stripped = raw.replace(/\s+(mountaineers|blue raiders|broncos|bobcats|eagles|redhawks|wildcats|huskies|falcons|beavers|lobos|cowboys|green wave|rebels|cavaliers|panthers|fighting illini|tar heels|thundering herd|chippewas|golden gophers|knights|black knights|hokies|blue devils|pirates|gamecocks|cougars|ducks|cardinals|nittany lions|utes|gators|cornhuskers|mustangs|bruins|trojans|bears|fighting irish|bulldogs|demon deacons|sooners|badgers|tigers|bison|cyclones|blue hens|ragin cajuns|gamecocks|roadrunners|aztecs|blue devils).*$/i, '').trim();
-      const hit = (COLLEGE_TEAMS || []).find(t => normTeamKey(t) === normTeamKey(stripped) || teamMatches(t, stripped) || teamMatches(t, raw));
-      return hit || stripped || raw;
+      // Exact name first. Longest match wins so Georgia Southern beats Georgia.
+      const exact = (COLLEGE_TEAMS || [])
+        .filter(t => normTeamKey(t) === key)
+        .sort((a, b) => b.length - a.length)[0];
+      if (exact) return exact;
+      return stripped || raw;
     }
 
     function bowlNameOf(g) {
@@ -6262,10 +6273,10 @@
             ${sideBtn('away', g.away)}
             <div class="bowl-vs">vs</div>
             ${sideBtn('home', g.home)}
-          </div>
-          <div class="bowl-foot">
-            ${result}
-            <label>Confidence <select data-bowl-conf="${g.id}" ${locked ? 'disabled' : ''}>${options.join('')}</select></label>
+            <div class="bowl-conf">
+              ${result}
+              <select data-bowl-conf="${g.id}" ${locked ? 'disabled' : ''} title="Confidence">${options.join('')}</select>
+            </div>
           </div>
         </div>`;
       }).join('');
