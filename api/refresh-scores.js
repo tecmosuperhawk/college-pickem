@@ -98,12 +98,13 @@ function espnTeamRank(comp) {
   return n;
 }
 
-async function fetchEspnScoreboard(dates, sport = 'college-football', groups = '80') {
+async function fetchEspnScoreboard(dates, sport = 'college-football', groups = '80', seasontype = '') {
   const qs = dates ? `&dates=${dates}` : '';
   const groupParam = groups ? `&groups=${groups}` : '';
+  const seasonParam = seasontype ? `&seasontype=${seasontype}` : '';
   const path = sport === 'nfl'
     ? `football/nfl/scoreboard?limit=100${qs}`
-    : `football/college-football/scoreboard?limit=500${groupParam}${qs}`;
+    : `football/college-football/scoreboard?limit=500${groupParam}${qs}${seasonParam}`;
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('ESPN HTTP ' + res.status);
@@ -235,6 +236,34 @@ module.exports = async function handler(req, res) {
     }
     await collect(cfbWindows, 'college-football');
     if (hasNflTest) await collect(nflWindows, 'nfl');
+    // Postseason board covers bowl games even when the regular week windows don't
+    try {
+      const bowlData = await fetchEspnScoreboard('', 'college-football', '', '3');
+      (bowlData.events || []).forEach((ev) => {
+        const comp = (ev.competitions && ev.competitions[0]) || {};
+        const competitors = comp.competitors || [];
+        const home = competitors.find((c) => c.homeAway === 'home');
+        const away = competitors.find((c) => c.homeAway === 'away');
+        if (!home || !away) return;
+        const statusType = (ev.status && ev.status.type) || {};
+        let status = 'scheduled';
+        if (statusType.completed || statusType.name === 'STATUS_FINAL') status = 'final';
+        else if (statusType.state === 'in' || /IN_PROGRESS|HALFTIME/i.test(statusType.name || '')) status = 'live';
+        espnGames.push({
+          awayName: away.team?.displayName || away.team?.shortDisplayName || away.team?.name,
+          homeName: home.team?.displayName || home.team?.shortDisplayName || home.team?.name,
+          awayScore: away.score != null && away.score !== '' ? parseInt(away.score, 10) : null,
+          homeScore: home.score != null && home.score !== '' ? parseInt(home.score, 10) : null,
+          status,
+          awayRecord: espnTeamRecord(away),
+          homeRecord: espnTeamRecord(home),
+          awayRank: espnTeamRank(away),
+          homeRank: espnTeamRank(home),
+        });
+      });
+    } catch (e) {
+      console.warn('bowl board failed', e.message);
+    }
 
     let matched = 0;
     let updated = 0;
