@@ -1093,6 +1093,19 @@
             <button class="btn btn-sm" data-rank="random">Random</button>
           </div>
         </div>
+        <div class="card" id="bowls-sidebets" style="margin-bottom:0.85rem;">
+          <strong>Side bets</strong>
+          <p class="subtitle" style="margin:0.25rem 0 0.6rem;">Pick one game for the biggest blowout and one for the closest final. These lock when the first bowl kicks off. They do not count toward your confidence score.</p>
+          <div class="form-row">
+            <label>Biggest blowout</label>
+            <select id="bowls-blowout"></select>
+          </div>
+          <div class="form-row">
+            <label>Closest game</label>
+            <select id="bowls-closest"></select>
+          </div>
+          <p id="bowls-sidebet-result" class="subtitle" style="margin:0.4rem 0 0;"></p>
+        </div>
         <div id="bowls-list"></div>
         <div class="status-bar" id="bowls-status">
           <span id="bowls-status-text">No bowl slate yet.</span>
@@ -6036,7 +6049,58 @@
     let bowlGames = [];
     let bowlPicks = {};
     let bowlConf = {};
-    let bowlSheetId = null;
+    let bowlBlowout = '';
+    let bowlClosest = '';
+
+    function sideBetsLocked() {
+      const kicks = bowlGames.map(g => new Date(g.kickoff).getTime()).filter(t => !isNaN(t));
+      if (!kicks.length) return false;
+      return Math.min(...kicks) <= Date.now();
+    }
+
+    function finalMargins() {
+      return bowlGames.map(g => {
+        if (g.status !== 'final' || g.away_score == null || g.home_score == null) return null;
+        return { game: g, margin: Math.abs(Number(g.away_score) - Number(g.home_score)) };
+      }).filter(Boolean);
+    }
+
+    function sideBetWinners() {
+      const finals = finalMargins();
+      if (!finals.length) return { blowout: [], closest: [], done: false };
+      const max = Math.max(...finals.map(x => x.margin));
+      const min = Math.min(...finals.map(x => x.margin));
+      return {
+        blowout: finals.filter(x => x.margin === max),
+        closest: finals.filter(x => x.margin === min),
+        done: finals.length === bowlGames.length
+      };
+    }
+
+    function fillSideBetSelects() {
+      const locked = sideBetsLocked();
+      const opts = ['<option value="">— Pick a game —</option>']
+        .concat(bowlGames.map(g => `<option value="${g.id}">${escapeHtml(bowlNameOf(g) || `${g.away} vs ${g.home}`)} · ${escapeHtml(g.away)} vs ${escapeHtml(g.home)}</option>`))
+        .join('');
+      ['bowls-blowout', 'bowls-closest'].forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const current = id === 'bowls-blowout' ? bowlBlowout : bowlClosest;
+        sel.innerHTML = opts;
+        sel.value = current || '';
+        sel.disabled = locked;
+      });
+      const result = document.getElementById('bowls-sidebet-result');
+      if (!result) return;
+      const winners = sideBetWinners();
+      if (!winners.blowout.length) {
+        result.textContent = locked ? 'Side bets are locked. Results show as games finish.' : 'Side bets lock at the first kickoff.';
+        return;
+      }
+      const label = xs => xs.map(x => `${bowlNameOf(x.game) || `${x.game.away} vs ${x.game.home}`} (${x.margin})`).join(', ');
+      const soFar = winners.done ? '' : ' so far';
+      result.textContent = `Biggest${soFar}: ${label(winners.blowout)}. Closest${soFar}: ${label(winners.closest)}.`;
+    }
     let bowlTab = 'picks';
 
     function isBowlWindow(iso) {
@@ -6167,9 +6231,16 @@
       bowlConf = {};
       bowlSheetId = null;
       if (!currentUser || !bowlWeekId) return;
-      const { data: sheet } = await sb.from('pick_sheets').select('id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle();
+      const { data: sheet, error: sheetErr } = await sb.from('pick_sheets').select('id, blowout_game_id, closest_game_id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle();
+      if (sheetErr && /blowout_game_id|closest_game_id/.test(sheetErr.message || '')) {
+        const { data: basic } = await sb.from('pick_sheets').select('id').eq('user_id', currentUser.id).eq('week_id', bowlWeekId).maybeSingle();
+        if (basic) bowlSheetId = basic.id;
+        return;
+      }
       if (!sheet) return;
       bowlSheetId = sheet.id;
+      bowlBlowout = sheet.blowout_game_id || '';
+      bowlClosest = sheet.closest_game_id || '';
       const { data: rows } = await sb.from('picks').select('game_id, selection, confidence').eq('pick_sheet_id', sheet.id);
       (rows || []).forEach(r => {
         if (r.selection) bowlPicks[r.game_id] = r.selection;
@@ -6321,6 +6392,7 @@
       const picked = bowlGames.filter(g => bowlPicks[g.id]).length;
       const ranked = bowlGames.filter(g => bowlConf[g.id]).length;
       if (status) status.textContent = `${picked}/${n} winners · ${ranked}/${n} confidence assigned`;
+      fillSideBetSelects();
     }
 
     function autoRankBowls(mode) {
@@ -6351,18 +6423,27 @@
       const confs = bowlGames.map(g => bowlConf[g.id]).filter(v => v != null);
       if (new Set(confs).size !== confs.length) return alert('Confidence points must be unique.');
       const ready = bowlGames.filter(g => bowlPicks[g.id]);
-      if (!ready.length) return alert('Pick at least one game before saving.');
+      if (!ready.length && !bowlBlowout && !bowlClosest) return alert('Pick at least one game or a side bet before saving.');
       try {
         const now = new Date().toISOString();
         if (!bowlSheetId) {
           const { data, error } = await sb.from('pick_sheets').upsert({
             user_id: currentUser.id,
             week_id: bowlWeekId,
+            blowout_game_id: bowlBlowout || null,
+            closest_game_id: bowlClosest || null,
             submitted_at: now,
             updated_at: now
           }, { onConflict: 'user_id,week_id' }).select('id').single();
           if (error) throw error;
           bowlSheetId = data.id;
+        } else {
+          const { error: sheetErr } = await sb.from('pick_sheets').update({
+            blowout_game_id: bowlBlowout || null,
+            closest_game_id: bowlClosest || null,
+            updated_at: now
+          }).eq('id', bowlSheetId);
+          if (sheetErr) throw sheetErr;
         }
         // Partial save: only games the user has actually picked.
         const rows = ready.map(g => ({
@@ -6405,14 +6486,16 @@
       const detail = document.getElementById('bowls-group-detail');
       if (!list || !bowlWeekId) return;
       if (detail) detail.innerHTML = '';
-      const { data: sheets } = await sb.from('pick_sheets').select('id, user_id').eq('week_id', bowlWeekId);
+      const { data: sheets } = await sb.from('pick_sheets').select('id, user_id, blowout_game_id, closest_game_id').eq('week_id', bowlWeekId);
       const { data: profiles } = await sb.from('profiles').select('id, display_name');
       const nameOf = id => (profiles || []).find(p => p.id === id)?.display_name || 'Player';
       const people = (sheets || []).map(s => ({
         sheetId: s.id,
         userId: s.user_id,
         name: nameOf(s.user_id),
-        isYou: s.user_id === currentUser?.id
+        isYou: s.user_id === currentUser?.id,
+        blowout: s.blowout_game_id,
+        closest: s.closest_game_id
       }));
       if (currentUser && !people.some(p => p.isYou)) {
         people.push({ sheetId: null, userId: currentUser.id, name: currentUser.name || 'You', isYou: true });
@@ -6484,6 +6567,7 @@
 
       list.innerHTML = `
         <p class="subtitle" style="margin-bottom:0.75rem;">Your picks show as soon as you save them. Other players stay locked until kickoff. A ✓ or ✗ appears when the game is final.</p>
+        <div id="bowls-sidebet-board" class="card" style="margin-bottom:0.85rem;"></div>
         <div class="card table-wrap" style="overflow-x:auto;">
           <table class="gp-grid">
             <thead>
@@ -6496,6 +6580,26 @@
             <tbody>${body || '<tr><td colspan="99">No picks yet.</td></tr>'}</tbody>
           </table>
         </div>`;
+      const board = document.getElementById('bowls-sidebet-board');
+      if (board) {
+        const locked = sideBetsLocked();
+        const winners = sideBetWinners();
+        const gameLabel = id => {
+          const g = bowlGames.find(x => x.id === id);
+          return g ? (bowlNameOf(g) || `${g.away} vs ${g.home}`) : '—';
+        };
+        const hit = (id, list) => list.some(x => x.game.id === id);
+        const lines = rows.map(p => {
+          const show = locked || p.isYou;
+          const blow = show ? gameLabel(p.blowout) : '🔒';
+          const close = show ? gameLabel(p.closest) : '🔒';
+          const blowMark = winners.blowout.length && p.blowout && hit(p.blowout, winners.blowout) ? ' ✓' : '';
+          const closeMark = winners.closest.length && p.closest && hit(p.closest, winners.closest) ? ' ✓' : '';
+          return `<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(blow)}${blowMark}</td><td>${escapeHtml(close)}${closeMark}</td></tr>`;
+        }).join('');
+        board.innerHTML = `<strong>Side bets</strong>
+          <table style="margin-top:0.4rem;"><thead><tr><th>Player</th><th>Biggest blowout</th><th>Closest game</th></tr></thead><tbody>${lines || '<tr><td colspan="3">No side bets yet.</td></tr>'}</tbody></table>`;
+      }
     }
 
     async function renderBowlStandings() {
@@ -6600,6 +6704,8 @@
     document.getElementById('bowls-tab-group').onclick = () => { bowlTab = 'group'; renderBowls(); };
     document.getElementById('bowls-tab-standings').onclick = () => { bowlTab = 'standings'; renderBowls(); };
     document.getElementById('bowls-save').onclick = () => saveBowlPicks();
+    document.getElementById('bowls-blowout').onchange = (e) => { bowlBlowout = e.target.value; };
+    document.getElementById('bowls-closest').onchange = (e) => { bowlClosest = e.target.value; };
     document.getElementById('bowls-load-slate').onclick = () => loadBowlSlateFromEspn();
     document.getElementById('bowls-rank-btn').onclick = () => {
       document.getElementById('bowls-rank-menu')?.classList.toggle('hidden');
