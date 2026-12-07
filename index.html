@@ -3398,6 +3398,12 @@
       for (const [k, id] of Object.entries(TEAM_ESPN_IDS)) {
         if (k.replace(/\s+/g, '') === compact) return id;
       }
+      // "Stanford Cardinal" should still find Stanford
+      const words = key.split(' ');
+      for (let n = words.length - 1; n >= 1; n--) {
+        const prefix = words.slice(0, n).join(' ');
+        if (TEAM_ESPN_IDS[prefix]) return TEAM_ESPN_IDS[prefix];
+      }
       return null;
     }
 
@@ -6186,7 +6192,7 @@
         'southern miss': 'Southern Miss',
         'southern mississippi': 'Southern Miss'
       };
-      const stripped = raw.replace(/\s+(mountaineers|blue raiders|broncos|bobcats|eagles|redhawks|wildcats|huskies|falcons|beavers|lobos|cowboys|green wave|rebels|cavaliers|panthers|fighting illini|tar heels|thundering herd|chippewas|golden gophers|knights|black knights|hokies|blue devils|pirates|gamecocks|cougars|ducks|cardinals|nittany lions|utes|gators|cornhuskers|mustangs|bruins|trojans|bears|fighting irish|bulldogs|demon deacons|sooners|badgers|tigers|bison|cyclones|blue hens|ragin'? cajuns|roadrunners|aztecs|rockets|flames|mean green|owls|bulls|jaguars|bearcats|crimson tide|hoosiers|hawkeyes|volunteers|longhorns|red raiders|hurricanes|golden hurricane|sun devils).*$/i, '').trim();
+      const stripped = raw.replace(/\s+(mountaineers|blue raiders|broncos|bobcats|eagles|redhawks|wildcats|huskies|falcons|beavers|lobos|cowboys|green wave|rebels|cavaliers|panthers|fighting illini|tar heels|thundering herd|chippewas|golden gophers|knights|black knights|hokies|blue devils|pirates|gamecocks|cougars|ducks|cardinals?|nittany lions|utes|gators|cornhuskers|mustangs|bruins|trojans|bears|fighting irish|bulldogs|demon deacons|sooners|badgers|tigers|bison|cyclones|blue hens|ragin'? cajuns|roadrunners|aztecs|rockets|flames|mean green|owls|bulls|jaguars|bearcats|crimson tide|hoosiers|hawkeyes|volunteers|longhorns|red raiders|hurricanes|golden hurricane|sun devils).*$/i, '').trim();
       const key = normTeamKey(stripped);
       if (aliases[key]) return aliases[key];
       // Exact name first. Longest match wins so Georgia Southern beats Georgia.
