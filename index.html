@@ -1096,9 +1096,9 @@
         <div id="bowls-list"></div>
         <div class="status-bar" id="bowls-status">
           <span id="bowls-status-text">No bowl slate yet.</span>
+          <p class="success-msg hidden" id="bowls-save-msg" style="margin:0.4rem 0 0.5rem;font-weight:600;">Picks saved.</p>
           <button class="btn" id="bowls-save">Save Bowl Picks</button>
         </div>
-        <p class="success-msg hidden" id="bowls-save-msg" style="margin-top:0.5rem;">Picks saved.</p>
       </div>
       <div id="bowls-group-wrap" class="hidden">
         <div id="bowls-group-list"></div>
@@ -6353,13 +6353,24 @@
         const n = bowlGames.length;
         const missing = n - ready.length;
         const msg = document.getElementById('bowls-save-msg');
+        const text = missing
+          ? `Picks saved. ${ready.length} of ${n} games saved — finish the rest anytime before they lock.`
+          : 'Picks saved successfully.';
         if (msg) {
-          msg.textContent = missing
-            ? `Picks saved. ${ready.length} of ${n} games saved — finish the rest anytime before they lock.`
-            : 'Picks saved successfully.';
+          msg.textContent = text;
           msg.classList.remove('hidden');
           setTimeout(() => msg.classList.add('hidden'), 4000);
         }
+        const toast = document.createElement('div');
+        toast.className = 'week-open-toast';
+        toast.setAttribute('role', 'status');
+        toast.textContent = text;
+        document.body.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.35s ease';
+          setTimeout(() => toast.remove(), 400);
+        }, 3500);
       } catch (e) {
         alert('Could not save bowl picks: ' + (e.message || e) + '\n\nIf this mentions confidence, run bowls-setup.sql in Supabase.');
       }
