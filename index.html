@@ -840,7 +840,7 @@
     .bowl-meta { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; color: var(--muted); font-size: 0.78rem; padding: 0.45rem 1rem; background: rgba(0,0,0,0.25); }
     .bowl-name { font-weight: 700; color: var(--text); }
     .bowl-teams { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.4rem; padding: 0.7rem 1rem; align-items: center; }
-    .bowl-team { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; border: 2px solid transparent; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer; background: var(--card); min-width: 0; }
+    .bowl-team { display: flex; justify-content: flex-start; align-items: center; gap: 0.45rem; border: 2px solid transparent; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer; background: var(--card); min-width: 0; }
     .bowl-team.picked { border-color: var(--accent); background: var(--pick-bg); }
     .bowl-team.locked { cursor: default; opacity: 0.9; }
     .bowl-team.correct { border-color: #111827; border-width: 3px; background: repeating-linear-gradient(-45deg, rgba(34,197,94,0.2), rgba(34,197,94,0.2) 6px, rgba(34,197,94,0.05) 6px, rgba(34,197,94,0.05) 12px); }
@@ -3349,7 +3349,7 @@
     }
 
     const TEAM_ESPN_IDS = {
-      'air force':2005,'akron':2006,'alabama':333,'appalachian state':2026,'arizona':12,'arizona state':9,
+      'air force':2005,'akron':2006,'alabama':333,'appalachian state':2026,'app state':2026,'arizona':12,'arizona state':9,
       'arkansas':8,'arkansas state':2032,'army':349,'auburn':2,'ball state':2050,'baylor':239,'boise state':68,
       'boston college':103,'bowling green':189,'buffalo':2084,'byu':252,'california':25,'cal':25,
       'central michigan':2117,'charlotte':2429,'cincinnati':2132,'clemson':228,'coastal carolina':324,
@@ -6151,10 +6151,51 @@
       });
     }
 
+    function slateTeamName(espnName) {
+      const raw = String(espnName || '').trim();
+      if (!raw || raw === 'TBD') return 'TBD';
+      const aliases = {
+        'app state': 'Appalachian State',
+        'appalachian state': 'Appalachian State',
+        'mtsu': 'Middle Tennessee',
+        'middle tennessee': 'Middle Tennessee',
+        'w michigan': 'Western Michigan',
+        'western michigan': 'Western Michigan',
+        'texas st': 'Texas State',
+        'texas state': 'Texas State',
+        'ga southern': 'Georgia Southern',
+        'georgia southern': 'Georgia Southern',
+        'miami oh': 'Miami OH',
+        'miami ohio': 'Miami OH',
+        'jax state': 'Jacksonville State',
+        'jacksonville state': 'Jacksonville State',
+        'n dakota st': 'North Dakota State',
+        'north dakota state': 'North Dakota State',
+        'arizona st': 'Arizona State',
+        'san diego st': 'San Diego State',
+        'oklahoma st': 'Oklahoma State',
+        'oregon st': 'Oregon State',
+        'c michigan': 'Central Michigan',
+        'ole miss': 'Ole Miss',
+        'mississippi': 'Ole Miss'
+      };
+      const key = normTeamKey(raw);
+      if (aliases[key]) return aliases[key];
+      const stripped = raw.replace(/\s+(mountaineers|blue raiders|broncos|bobcats|eagles|redhawks|wildcats|huskies|falcons|beavers|lobos|cowboys|green wave|rebels|cavaliers|panthers|fighting illini|tar heels|thundering herd|chippewas|golden gophers|knights|black knights|hokies|blue devils|pirates|gamecocks|cougars|ducks|cardinals|nittany lions|utes|gators|cornhuskers|mustangs|bruins|trojans|bears|fighting irish|bulldogs|demon deacons|sooners|badgers|tigers|bison|cyclones|blue hens|ragin cajuns|gamecocks|roadrunners|aztecs|blue devils).*$/i, '').trim();
+      const hit = (COLLEGE_TEAMS || []).find(t => normTeamKey(t) === normTeamKey(stripped) || teamMatches(t, stripped) || teamMatches(t, raw));
+      return hit || stripped || raw;
+    }
+
     function bowlNameOf(g) {
       const notes = String(g.notes || '');
       const parts = notes.split('|');
-      return parts.length > 1 ? parts.slice(1).join('|') : '';
+      return parts.length > 1 ? parts[1] : '';
+    }
+
+    function bowlLocationOf(g) {
+      const notes = String(g.notes || '');
+      const parts = notes.split('|');
+      return parts.length > 2 ? parts.slice(2).join('|') : '';
     }
 
     function renderBowls() {
@@ -6200,6 +6241,7 @@
             ? (side === 'away' ? (g.away_score ?? '') : (g.home_score ?? ''))
             : '';
           return `<button type="button" class="${cls}" data-bowl-pick="${g.id}" data-side="${side}" ${locked ? 'disabled' : ''}>
+            ${teamHelmetHtml(name, 28)}
             <span class="team-name">${escapeHtml(name)}</span>
             <span>${score}</span>
           </button>`;
@@ -6210,11 +6252,10 @@
           else if (winner === pick) result = `<span class="bowl-result" style="color:#16a34a;">✓ CORRECT · ${conf || 0}</span>`;
           else result = '<span class="bowl-result" style="color:#dc2626;">✗ WRONG</span>';
         }
-        const bowlName = bowlNameOf(g);
         return `<div class="card bowl-card">
           <div class="bowl-meta">
             <span>${escapeHtml(formatGameDateFromGame(g))} · ${escapeHtml(formatGameTime(g))}</span>
-            <span class="bowl-name">${escapeHtml(bowlName || 'Bowl')}</span>
+            <span class="bowl-name">${escapeHtml(bowlNameOf(g) || 'Bowl')}${bowlLocationOf(g) ? ` · ${escapeHtml(bowlLocationOf(g))}` : ''}</span>
             <span>${escapeHtml(g.tv || '')}</span>
           </div>
           <div class="bowl-teams">
@@ -6412,8 +6453,8 @@
           const cs = comp.competitors || [];
           const away = cs.find(c => c.homeAway === 'away') || {};
           const home = cs.find(c => c.homeAway === 'home') || {};
-          const awayName = away.team?.shortDisplayName || away.team?.displayName || 'TBD';
-          const homeName = home.team?.shortDisplayName || home.team?.displayName || 'TBD';
+          const awayName = slateTeamName(away.team?.displayName || away.team?.location || away.team?.shortDisplayName || 'TBD');
+          const homeName = slateTeamName(home.team?.displayName || home.team?.location || home.team?.shortDisplayName || 'TBD');
           const kick = comp.date || ev.date;
           const ymd = formatInAppTz(kick, { year: 'numeric', month: '2-digit', day: '2-digit' });
           const parts = (ymd || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -6421,7 +6462,10 @@
           const time = formatInAppTz(kick, { hour: 'numeric', minute: '2-digit', hour12: true });
           const tv = (comp.broadcasts || []).map(b => b.names?.[0] || b.shortName).filter(Boolean)[0] || '';
           const bowlName = ((comp.notes || []).find(n => n.headline) || {}).headline || ev.shortName || 'Bowl';
-          const note = `espn:${ev.id}|${bowlName}`;
+          const venue = comp.venue || {};
+          const city = [venue.address?.city, venue.address?.state].filter(Boolean).join(', ');
+          const location = [venue.fullName, city].filter(Boolean).join(', ');
+          const note = `espn:${ev.id}|${bowlName}|${location}`;
           const { data: existing } = await sb.from('games').select('id').eq('week_id', week.id).ilike('notes', `%espn:${ev.id}%`).maybeSingle();
           const payload = {
             week_id: week.id,
