@@ -6157,28 +6157,41 @@
       return data;
     }
 
-    async function openBowls() {
+    async function openBowls(force) {
       const loadBtn = document.getElementById('bowls-load-slate');
       if (loadBtn) loadBtn.classList.toggle('hidden', !currentUser?.isAdmin);
+      // Switch immediately so the tap feels instant
+      showView('bowls');
       try {
-        await loadWeeksFromSupabase();
-        const week = (allWeeks || []).find(w => w.week_number === 99 || /bowl/i.test(String(w.label || '')));
-        bowlWeekId = week ? week.id : null;
-        if (bowlWeekId) {
+        if (force) {
+          bowlGames = [];
+          bowlSheetId = null;
+          bowlScoreFetchedAt = 0;
+        }
+        if (!bowlWeekId || force) {
+          const cached = (allWeeks || []).find(w => w.week_number === 99 || /bowl/i.test(String(w.label || '')));
+          if (cached) bowlWeekId = cached.id;
+          else {
+            await loadWeeksFromSupabase();
+            const week = (allWeeks || []).find(w => w.week_number === 99 || /bowl/i.test(String(w.label || '')));
+            bowlWeekId = week ? week.id : null;
+          }
+        }
+        if (bowlWeekId && !bowlGames.length) {
           const { data, error } = await sb.from('games').select('*').eq('week_id', bowlWeekId).order('sort_order');
           if (error) throw error;
           bowlGames = (data || []).map((g, i) => mapGameRow(g, i)).sort((a, b) => new Date(a.kickoff) - new Date(b.kickoff));
-          await refreshBowlScores();
-          await loadBowlPicks();
-        } else {
-          bowlGames = [];
         }
+        if (!bowlSheetId) await loadBowlPicks();
       } catch (e) {
         console.error(e);
-        alert('Could not load bowls: ' + (e.message || e));
       }
       renderBowls();
       startBowlScorePolling();
+      // Scores refresh after the page is already up
+      refreshBowlScores().then(() => {
+        if (document.getElementById('view-bowls')?.classList.contains('active')) renderBowls();
+      });
     }
 
     let bowlPollTimer = null;
@@ -6191,8 +6204,11 @@
       }, 2 * 60 * 1000);
     }
 
+    let bowlScoreFetchedAt = 0;
     async function refreshBowlScores() {
       if (!bowlGames.length) return;
+      if (Date.now() - bowlScoreFetchedAt < 90 * 1000) return;
+      bowlScoreFetchedAt = Date.now();
       try {
         const data = await fetchEspnScoreboard('', { groups: '', seasontype: '3' });
         const events = data.events || [];
@@ -6228,15 +6244,15 @@
           if (homeRank) g.home_rank = homeRank;
           if (g._fromDb) {
             const patch = {};
-            if (status !== 'scheduled') {
+            if (status !== 'scheduled' && (g.away_score !== awayScore || g.home_score !== homeScore || g.status !== status)) {
               patch.away_score = awayScore;
               patch.home_score = homeScore;
               patch.status = status;
             }
-            if (awayRecord) patch.away_record = awayRecord;
-            if (homeRecord) patch.home_record = homeRecord;
-            if (awayRank) patch.away_rank = awayRank;
-            if (homeRank) patch.home_rank = homeRank;
+            if (awayRecord && g.away_record !== awayRecord) patch.away_record = awayRecord;
+            if (homeRecord && g.home_record !== homeRecord) patch.home_record = homeRecord;
+            if (awayRank && g.away_rank !== awayRank) patch.away_rank = awayRank;
+            if (homeRank && g.home_rank !== homeRank) patch.home_rank = homeRank;
             if (Object.keys(patch).length) await sb.from('games').update(patch).eq('id', g.id);
           }
         }
@@ -6711,7 +6727,7 @@
           saved++;
         }
         alert(`Bowl slate ready: ${saved} games.`);
-        await openBowls();
+        await openBowls(true);
       } catch (e) {
         alert('Could not load bowl slate: ' + (e.message || e));
       } finally {
