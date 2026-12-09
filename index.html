@@ -6392,8 +6392,7 @@
         const winner = bowlWinnerSide(g);
         const options = ['<option value="">Pts</option>'];
         for (let i = 1; i <= n; i++) {
-          const taken = used.has(i) && conf !== i;
-          options.push(`<option value="${i}" ${conf === i ? 'selected' : ''} ${taken ? 'disabled' : ''}>${i}</option>`);
+          options.push(`<option value="${i}" ${conf === i ? 'selected' : ''}>${i}</option>`);
         }
         const sideBtn = (side, name) => {
           const picked = pick === side;
@@ -6440,8 +6439,7 @@
       list.querySelectorAll('[data-bowl-conf]').forEach(sel => {
         sel.onchange = () => {
           const v = sel.value ? Number(sel.value) : null;
-          if (v == null) delete bowlConf[sel.dataset.bowlConf];
-          else bowlConf[sel.dataset.bowlConf] = v;
+          moveConfidence(sel.dataset.bowlConf, v);
           renderBowls();
         };
       });
@@ -6449,6 +6447,32 @@
       const ranked = bowlGames.filter(g => bowlConf[g.id]).length;
       if (status) status.textContent = `${picked}/${n} winners · ${ranked}/${n} confidence assigned`;
       fillSideBetSelects();
+    }
+
+    function moveConfidence(gameId, newVal) {
+      const oldVal = bowlConf[gameId];
+      if (newVal == null) {
+        delete bowlConf[gameId];
+        return;
+      }
+      if (oldVal === newVal) return;
+      const lockedVals = new Set(
+        bowlGames.filter(g => g.id !== gameId && isLocked(g) && bowlConf[g.id] != null).map(g => bowlConf[g.id])
+      );
+      if (lockedVals.has(newVal)) return;
+      bowlGames.forEach(g => {
+        if (g.id === gameId || isLocked(g)) return;
+        const c = bowlConf[g.id];
+        if (c == null) return;
+        if (oldVal == null) {
+          if (c >= newVal) bowlConf[g.id] = c + 1;
+        } else if (newVal < oldVal) {
+          if (c >= newVal && c < oldVal) bowlConf[g.id] = c + 1;
+        } else if (c > oldVal && c <= newVal) {
+          bowlConf[g.id] = c - 1;
+        }
+      });
+      bowlConf[gameId] = newVal;
     }
 
     function autoRankBowls(mode) {
