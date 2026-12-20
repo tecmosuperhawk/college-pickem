@@ -6322,6 +6322,8 @@
         'miami ohio': 'Miami OH',
         'miami fl': 'Miami FL',
         'miami florida': 'Miami FL',
+        'miami': 'Miami FL',
+        'miami hurricanes': 'Miami FL',
         'jax state': 'Jacksonville State',
         'jacksonville state': 'Jacksonville State',
         'n dakota st': 'North Dakota State',
@@ -6401,9 +6403,13 @@
           const score = g.status === 'final' || g.status === 'live'
             ? (side === 'away' ? (g.away_score ?? '') : (g.home_score ?? ''))
             : '';
+          const line = Number(g.odds);
+          const lineTxt = !isNaN(line) && line !== 0
+            ? `<span class="team-meta">${formatOdds(side === 'home' ? line : -line)}</span>`
+            : '';
           return `<button type="button" class="${cls}" data-bowl-pick="${g.id}" data-side="${side}" ${locked ? 'disabled' : ''}>
             ${teamHelmetHtml(name, 28)}
-            <span class="team-name">${teamNameHtml(g, side)}</span>
+            <span class="team-name">${teamNameHtml(g, side)} ${lineTxt}</span>
             <span>${score}</span>
           </button>`;
         };
@@ -6417,7 +6423,7 @@
           <div class="bowl-meta">
             <span>${escapeHtml(formatGameDateFromGame(g))} · ${escapeHtml(formatGameTime(g))}</span>
             <span class="bowl-name">${escapeHtml(bowlNameOf(g) || 'Bowl')}${bowlLocationOf(g) ? ` · ${escapeHtml(bowlLocationOf(g))}` : ''}</span>
-            <span>${escapeHtml(g.tv || '')}</span>
+            <span>${escapeHtml(g.tv || '')}${g.totalLine != null ? ` · O/U ${g.totalLine}` : ''}</span>
           </div>
           <div class="bowl-teams">
             ${sideBtn('away', g.away)}
@@ -6745,13 +6751,36 @@
           const city = [venue.address?.city, venue.address?.state].filter(Boolean).join(', ');
           const location = [venue.fullName, city].filter(Boolean).join(', ');
           const note = `espn:${ev.id}|${bowlName}|${location}`;
+          const oddsArr = comp.odds || [];
+          let homeLine = null;
+          let totalLine = null;
+          if (oddsArr.length) {
+            const det = String(oddsArr[0].details || '');
+            const m = det.match(/([A-Z]{2,4})\s*([+-]?\d+(?:\.\d+)?)/);
+            if (m) {
+              const line = parseFloat(m[2]);
+              const homeAbbr = home.team?.abbreviation || '';
+              const awayAbbr = away.team?.abbreviation || '';
+              if (!isNaN(line)) {
+                if (m[1] === homeAbbr) homeLine = line;
+                else if (m[1] === awayAbbr) homeLine = -line;
+              }
+            }
+            if (homeLine == null && oddsArr[0].spread != null) {
+              const sp = parseFloat(oddsArr[0].spread);
+              if (!isNaN(sp)) homeLine = sp;
+            }
+            const ou = parseFloat(oddsArr[0].overUnder);
+            if (!isNaN(ou)) totalLine = ou;
+          }
           const { data: existing } = await sb.from('games').select('id').eq('week_id', week.id).ilike('notes', `%espn:${ev.id}%`).maybeSingle();
           const payload = {
             week_id: week.id,
             sort_order: i + 1,
             away_team: awayName,
             home_team: homeName,
-            odds: 0,
+            odds: homeLine == null ? 0 : homeLine,
+            total_line: totalLine,
             game_time: time,
             tv,
             game_date: date,
