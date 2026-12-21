@@ -1114,7 +1114,7 @@
         </div>
         <div class="card" id="bowls-sidebets" style="margin-bottom:0.85rem;">
           <strong>Side bets</strong>
-          <p class="subtitle" style="margin:0.25rem 0 0.6rem;">Pick one game for the biggest blowout and one for the closest final. These lock when the first bowl kicks off. They do not count toward your confidence score.</p>
+          <p class="subtitle" style="margin:0.25rem 0 0.6rem;">Pick one game for the biggest blowout and one for the closest final. These lock at the Puerto Rico Bowl kickoff (Dec 22, 12:30 PM CT). They do not count toward your confidence score.</p>
           <div class="form-row">
             <label>Biggest blowout</label>
             <select id="bowls-blowout"></select>
@@ -6073,9 +6073,8 @@
     let bowlClosest = '';
 
     function sideBetsLocked() {
-      const kicks = bowlGames.map(g => new Date(g.kickoff).getTime()).filter(t => !isNaN(t));
-      if (!kicks.length) return false;
-      return Math.min(...kicks) <= Date.now();
+      // Reopened until the Puerto Rico Bowl, Dec 22, 2026 12:30 PM CT
+      return Date.now() >= Date.parse('2026-12-22T18:30:00Z');
     }
 
     function finalMargins() {
@@ -6114,7 +6113,7 @@
       if (!result) return;
       const winners = sideBetWinners();
       if (!winners.blowout.length) {
-        result.textContent = locked ? 'Side bets are locked. Results show as games finish.' : 'Side bets lock at the first kickoff.';
+        result.textContent = locked ? 'Side bets are locked. Results show as games finish.' : 'Side bets lock at the Puerto Rico Bowl, Dec 22 at 12:30 PM CT.';
         return;
       }
       const label = xs => xs.map(x => `${bowlNameOf(x.game) || `${x.game.away} vs ${x.game.home}`} (${x.margin})`).join(', ');
@@ -6567,6 +6566,40 @@
       }
     }
 
+    async function backfillMissingConfidence(sheets, picks) {
+      const bySheet = {};
+      (picks || []).forEach(p => {
+        if (!bySheet[p.pick_sheet_id]) bySheet[p.pick_sheet_id] = [];
+        bySheet[p.pick_sheet_id].push(p);
+      });
+      const updates = [];
+      (sheets || []).forEach(s => {
+        const rows = bySheet[s.id] || [];
+        const used = new Set(rows.map(r => r.confidence).filter(v => v != null).map(Number));
+        let n = 1;
+        rows.forEach(r => {
+          if (r.confidence != null || !r.selection) return;
+          const g = bowlGames.find(x => x.id === r.game_id);
+          if (!g || !isLocked(g)) return;
+          while (used.has(n)) n++;
+          r.confidence = n;
+          used.add(n);
+          updates.push({
+            pick_sheet_id: s.id,
+            game_id: r.game_id,
+            selection: r.selection,
+            confidence: n,
+            updated_at: new Date().toISOString()
+          });
+          n++;
+        });
+      });
+      if (updates.length) {
+        await sb.from('picks').upsert(updates, { onConflict: 'pick_sheet_id,game_id' });
+      }
+      return picks;
+    }
+
     async function renderBowlGroup() {
       const list = document.getElementById('bowls-group-list');
       const detail = document.getElementById('bowls-group-detail');
@@ -6592,6 +6625,7 @@
         const { data } = await sb.from('picks').select('pick_sheet_id, game_id, selection, confidence').in('pick_sheet_id', sheetIds);
         allPicks = data || [];
       }
+      await backfillMissingConfidence(sheets, allPicks);
       const picksBySheet = {};
       allPicks.forEach(p => {
         if (!picksBySheet[p.pick_sheet_id]) picksBySheet[p.pick_sheet_id] = {};
@@ -6703,6 +6737,7 @@
         const { data } = await sb.from('picks').select('pick_sheet_id, game_id, selection, confidence').in('pick_sheet_id', sheetIds);
         picks = data || [];
       }
+      await backfillMissingConfidence(sheets, picks);
       const rows = (sheets || []).map(s => {
         let pts = 0, correct = 0, played = 0;
         picks.filter(p => p.pick_sheet_id === s.id).forEach(p => {
