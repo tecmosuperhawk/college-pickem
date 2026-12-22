@@ -1144,12 +1144,16 @@
                 <th>#</th>
                 <th>Player</th>
                 <th>Pts</th>
+                <th>PPR</th>
+                <th>Max</th>
                 <th>Correct</th>
               </tr>
             </thead>
             <tbody id="bowls-standings-body"></tbody>
           </table>
         </div>
+        <p style="font-size:0.8rem;color:var(--muted);margin:0.5rem 0 0;">PPR is points still available. Max is the total if every remaining pick is correct. Tap a name to see their picks.</p>
+        <div id="bowls-standings-detail" style="margin-top:1rem;"></div>
       </div>
     </div>
 
@@ -6687,7 +6691,6 @@
 
       list.innerHTML = `
         <p class="subtitle" style="margin-bottom:0.75rem;">Your picks show as soon as you save them. Other players stay locked until kickoff. A ✓ or ✗ appears when the game is final.</p>
-        <div id="bowls-sidebet-board" class="card" style="margin-bottom:0.85rem;"></div>
         <div class="card table-wrap" style="overflow-x:auto;">
           <table class="gp-grid">
             <thead>
@@ -6699,7 +6702,8 @@
             </thead>
             <tbody>${body || '<tr><td colspan="99">No picks yet.</td></tr>'}</tbody>
           </table>
-        </div>`;
+        </div>
+        <div id="bowls-sidebet-board" class="card" style="margin-top:0.85rem;"></div>`;
       const board = document.getElementById('bowls-sidebet-board');
       if (board) {
         const locked = sideBetsLocked();
@@ -6725,7 +6729,7 @@
     async function renderBowlStandings() {
       const body = document.getElementById('bowls-standings-body');
       if (!body || !bowlWeekId) {
-        if (body) body.innerHTML = '<tr><td colspan="4">No bowl slate yet.</td></tr>';
+        if (body) body.innerHTML = '<tr><td colspan="6">No bowl slate yet.</td></tr>';
         return;
       }
       const { data: sheets } = await sb.from('pick_sheets').select('id, user_id').eq('week_id', bowlWeekId);
@@ -6738,23 +6742,90 @@
         picks = data || [];
       }
       await backfillMissingConfidence(sheets, picks);
+      const bySheet = {};
+      picks.forEach(p => {
+        if (!bySheet[p.pick_sheet_id]) bySheet[p.pick_sheet_id] = {};
+        bySheet[p.pick_sheet_id][p.game_id] = p;
+      });
       const rows = (sheets || []).map(s => {
-        let pts = 0, correct = 0, played = 0;
-        picks.filter(p => p.pick_sheet_id === s.id).forEach(p => {
-          const g = bowlGames.find(x => x.id === p.game_id);
+        const mine = bySheet[s.id] || {};
+        let pts = 0, correct = 0, played = 0, ppr = 0;
+        bowlGames.forEach(g => {
+          const p = mine[g.id];
+          if (!p || !p.selection) return;
+          const conf = Number(p.confidence || 0);
           const winner = bowlWinnerSide(g);
-          if (!winner || winner === 'push') return;
+          if (!winner) {
+            ppr += conf;
+            return;
+          }
+          if (winner === 'push') return;
           played++;
           if (p.selection === winner) {
             correct++;
-            pts += Number(p.confidence || 0);
+            pts += conf;
           }
         });
-        return { name: nameOf(s.user_id), pts, correct, played };
-      }).sort((a, b) => b.pts - a.pts || b.correct - a.correct || a.name.localeCompare(b.name));
+        return {
+          sheetId: s.id,
+          userId: s.user_id,
+          name: nameOf(s.user_id),
+          pts,
+          ppr,
+          max: pts + ppr,
+          correct,
+          played
+        };
+      }).sort((a, b) => b.pts - a.pts || b.max - a.max || a.name.localeCompare(b.name));
       body.innerHTML = rows.length
-        ? rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.name)}</td><td>${r.pts}</td><td>${r.correct}/${r.played}</td></tr>`).join('')
-        : '<tr><td colspan="4">No picks yet.</td></tr>';
+        ? rows.map((r, i) => `<tr>
+            <td>${i + 1}</td>
+            <td><button type="button" class="linkish" data-bowl-stand="${r.sheetId}" style="background:none;border:0;color:var(--accent);font-weight:700;cursor:pointer;padding:0;">${escapeHtml(r.name)}</button></td>
+            <td>${r.pts}</td>
+            <td>${r.ppr}</td>
+            <td>${r.max}</td>
+            <td>${r.correct}/${r.played}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="6">No picks yet.</td></tr>';
+      body.querySelectorAll('[data-bowl-stand]').forEach(btn => {
+        btn.onclick = () => showBowlStandingsDetail(btn.dataset.bowlStand, rows, bySheet);
+      });
+    }
+
+    function showBowlStandingsDetail(sheetId, rows, bySheet) {
+      const detail = document.getElementById('bowls-standings-detail');
+      if (!detail) return;
+      const person = (rows || []).find(r => r.sheetId === sheetId);
+      const picks = (bySheet && bySheet[sheetId]) || {};
+      const isMine = person?.userId === currentUser?.id;
+      const lines = bowlGames.map(g => {
+        const p = picks[g.id];
+        const locked = isLocked(g);
+        const hide = !isMine && !locked;
+        const team = hide ? '🔒' : (p ? (p.selection === 'away' ? g.away : g.home) : '—');
+        const conf = !hide && p && p.confidence ? ` (${p.confidence})` : '';
+        const winner = bowlWinnerSide(g);
+        let mark = hide ? '🔒' : '';
+        if (!hide && winner && p) {
+          if (winner === 'push') mark = 'PUSH';
+          else if (p.selection === winner) mark = '✓';
+          else mark = '✗';
+        } else if (!hide && !locked) mark = '🔒';
+        const score = (g.status === 'final' || g.status === 'live') && g.away_score != null
+          ? `${g.away_score}-${g.home_score}` : '';
+        return `<tr>
+          <td>${escapeHtml(bowlNameOf(g) || `${g.away} vs ${g.home}`)}</td>
+          <td>${escapeHtml(team)}${escapeHtml(conf)}</td>
+          <td>${score}</td>
+          <td>${mark}</td>
+        </tr>`;
+      }).join('');
+      detail.innerHTML = `<div class="card table-wrap">
+        <strong>${escapeHtml(person?.name || 'Player')}</strong>
+        <p class="subtitle">${person?.pts || 0} pts · ${person?.ppr || 0} PPR · max ${person?.max || 0}</p>
+        <table><thead><tr><th>Bowl</th><th>Pick</th><th>Score</th><th></th></tr></thead><tbody>${lines}</tbody></table>
+      </div>`;
+      detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     async function loadBowlSlateFromEspn() {
