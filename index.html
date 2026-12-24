@@ -6389,7 +6389,9 @@
         return;
       }
       const n = bowlGames.length;
-      const used = new Set(Object.values(bowlConf).filter(v => v != null));
+      const lockedVals = new Set(
+        bowlGames.filter(g => isLocked(g) && bowlConf[g.id] != null).map(g => bowlConf[g.id])
+      );
       list.innerHTML = bowlGames.map(g => {
         const locked = isLocked(g);
         const pick = bowlPicks[g.id] || '';
@@ -6397,7 +6399,8 @@
         const winner = bowlWinnerSide(g);
         const options = ['<option value="">Pts</option>'];
         for (let i = 1; i <= n; i++) {
-          options.push(`<option value="${i}" ${conf === i ? 'selected' : ''}>${i}</option>`);
+          const takenByLock = lockedVals.has(i) && conf !== i;
+          options.push(`<option value="${i}" ${conf === i ? 'selected' : ''} ${takenByLock ? 'disabled' : ''}>${i}${takenByLock ? ' locked' : ''}</option>`);
         }
         const sideBtn = (side, name) => {
           const picked = pick === side;
@@ -6459,6 +6462,8 @@
     }
 
     function moveConfidence(gameId, newVal) {
+      const game = bowlGames.find(g => g.id === gameId);
+      if (!game || isLocked(game)) return;
       const oldVal = bowlConf[gameId];
       if (newVal == null) {
         delete bowlConf[gameId];
@@ -6469,17 +6474,29 @@
         bowlGames.filter(g => g.id !== gameId && isLocked(g) && bowlConf[g.id] != null).map(g => bowlConf[g.id])
       );
       if (lockedVals.has(newVal)) return;
-      bowlGames.forEach(g => {
-        if (g.id === gameId || isLocked(g)) return;
+
+      const affected = bowlGames.filter(g => {
+        if (g.id === gameId || isLocked(g)) return false;
         const c = bowlConf[g.id];
-        if (c == null) return;
-        if (oldVal == null) {
-          if (c >= newVal) bowlConf[g.id] = c + 1;
-        } else if (newVal < oldVal) {
-          if (c >= newVal && c < oldVal) bowlConf[g.id] = c + 1;
-        } else if (c > oldVal && c <= newVal) {
-          bowlConf[g.id] = c - 1;
-        }
+        if (c == null) return false;
+        if (oldVal == null) return c >= newVal;
+        if (newVal < oldVal) return c >= newVal && c < oldVal;
+        return c > oldVal && c <= newVal;
+      });
+      const dir = (oldVal == null || newVal < oldVal) ? 1 : -1;
+      affected.sort((a, b) => dir === 1 ? bowlConf[b.id] - bowlConf[a.id] : bowlConf[a.id] - bowlConf[b.id]);
+
+      const taken = new Set(lockedVals);
+      taken.add(newVal);
+      function nextOpen(from) {
+        let x = from + dir;
+        while (x >= 1 && x <= bowlGames.length + affected.length && taken.has(x)) x += dir;
+        return x;
+      }
+      affected.forEach(g => {
+        const dest = nextOpen(bowlConf[g.id]);
+        bowlConf[g.id] = dest;
+        taken.add(dest);
       });
       bowlConf[gameId] = newVal;
     }
